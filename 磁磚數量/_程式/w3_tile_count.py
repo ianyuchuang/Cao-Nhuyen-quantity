@@ -128,6 +128,34 @@ for c, w in zip('ABCDEFGHIJKL', [7, 7, 8, 20, 9, 11, 8, 13, 44, 11, 14, 11]): D.
 D.freeze_panes = 'A2'
 S.freeze_panes = None
 
+# ---------- 垃圾儲藏室 ----------
+G = wb.create_sheet('垃圾儲藏室')
+G['A1'] = 'W3／W3a 磁磚 — 垃圾儲藏室統計'; G['A1'].font = Font(bold=True, size=14)
+G['A2'] = '由「明細」篩出空間名稱含「垃圾」的房間；磚尺寸與損耗率取「總表」參數。'
+hdr(G, 4, ['樓層', '房號', '空間名稱', '代號', '面積(m²)', '含損耗面積(m²)', '30×60 片數'])
+gr = [i for i, x in enumerate(rows, 2) if '垃圾' in str(x[3])]
+for k, i in enumerate(gr, 5):
+    G.cell(k, 1, f'=明細!B{i}'); G.cell(k, 2, f'=明細!C{i}'); G.cell(k, 3, f'=明細!D{i}'); G.cell(k, 4, f'=明細!A{i}')
+    G.cell(k, 5, f'=明細!J{i}'); G.cell(k, 6, f'=E{k}*(1+總表!$B$8)'); G.cell(k, 7, f'=ROUNDUP(F{k}/總表!$B$7,0)')
+gt = 5 + len(gr)
+G.cell(gt, 1, '合計（一次進位）'); G.cell(gt, 3, f'{len(gr)} 間')
+G.cell(gt, 5, f'=SUM(E5:E{gt-1})'); G.cell(gt, 6, f'=E{gt}*(1+總表!$B$8)'); G.cell(gt, 7, f'=ROUNDUP(F{gt}/總表!$B$7,0)')
+G.cell(gt + 1, 1, '逐間片數加總'); G.cell(gt + 1, 7, f'=SUM(G5:G{gt-1})')
+for r in range(5, gt + 2):
+    for c in range(1, 8):
+        G.cell(r, c).border = B
+        if r >= gt: G.cell(r, c).font = bold; G.cell(r, c).fill = SF
+    for c in (5, 6): G.cell(r, c).number_format = '#,##0.00'
+    G.cell(r, 7).number_format = '#,##0'
+G.cell(gt + 3, 1, '說明').font = bold
+G.cell(gt + 4, 1, '1. 叫料以「合計（一次進位）」片數為準；逐間各自進位加總會略多，為進位差。')
+G.cell(gt + 5, 1, '2. B1F B107 為 W3a（內牆水泥砂漿打底），其餘各層垃圾儲藏間為 W3（輕隔間）。')
+for c, w in zip('ABCDEFG', [16, 8, 22, 7, 11, 15, 12]): G.column_dimensions[c].width = w
+G.freeze_panes = 'A5'
+print('垃圾儲藏室', [(rows[i - 2][1], rows[i - 2][2]) for i in gr])
+ga = sum(rows[i - 2][4] * rows[i - 2][5] - rows[i - 2][6] * 2.1 + (rows[i - 2][7] or 0) * 0.2 for i in gr)
+print('垃圾 面積', round(ga, 3), '含損耗', round(ga * 1.1, 3), '片數', math.ceil(round(ga * 1.1 / 0.18, 9)))
+
 wb.calculation.fullCalcOnLoad = True
 wb.save(OUT)
 
