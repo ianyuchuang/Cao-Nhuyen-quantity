@@ -10,6 +10,7 @@ desktop.ini
 __pycache__/
 
 # 不公開：用印／簽章建築圖、建築師原始 DWG、含單價複價的資料
+ZZ - 參考資料/
 建築圖(已簽章).pdf
 A2-*印*.pdf
 *.dwg
