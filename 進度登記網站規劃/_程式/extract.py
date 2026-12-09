@@ -24,9 +24,15 @@ CATS = [('貼面磚', '磁磚數量/貼面磚_數量計算表.xlsx'),
         ('輕隔間', '輕隔間數量/輕隔間_數量計算表.xlsx')]
 FL = re.compile(r'^(筏基層|B\dF|\d+F|屋突.*|RF|R\dF)$')
 
+
+def ref(p):
+    """根目錄找不到就改讀「ZZ - 參考資料/」（含單價的檔案移到那裡，不進 git）"""
+    return p if os.path.exists(p) else os.path.join('ZZ - 參考資料', p)
+
+
 # 每日施工內容 CSV：只取合約數量與使用數量（不取單價、複價）
 CSVQ = {}
-with open('高軟每日施工內容(正式版) - 施工-實際進度 (修訂2版).csv', encoding='utf-8-sig') as f:
+with open(ref('高軟每日施工內容(正式版) - 施工-實際進度 (修訂2版).csv'), encoding='utf-8-sig') as f:
     for r in csv.reader(f):
         no = r[0].strip()
         if no.startswith('I.甲'):
@@ -123,6 +129,38 @@ def expand_tags(wb, items):
         it['rows'] = [t[:4] for t in tl]
 
 
+W5_NO, W6_NO, W5_RATIO = 'I.甲.壹.六.3.14', 'I.甲.壹.六.3.15', 0.03
+
+
+def split_w5_w6(items, meta):
+    """油漆 W5（刷）／W6（噴）：計算式只有合併的 W5 區塊，總表各層 W5 ＝ ROUND(該層合併量 × 3%, 2)、W6 ＝ 合併量 − W5。
+    房間依該層 W5 比例分配（四捨五入到 0.01，尾差放在該層數量最大的房間），W6 ＝ 房間合併量 − W5，兩者相加仍等於原合併量。"""
+    w5 = next((i for i in items if i['no'] == W5_NO), None)
+    old6 = next((i for i in items if i['no'] == W6_NO), None)
+    if w5 is None or (old6 and old6['rows']):
+        return
+    if old6:  # 計算式裡 W6 只有標題、沒有房間列
+        items.remove(old6)
+    m = meta[W6_NO]
+    w6 = {'no': W6_NO, 'code': m[0], 'name': m[1], 'unit': m[2], 'steps': (old6 or {}).get('steps') or w5['steps'],
+          'contract': CSVQ.get(W6_NO, (None, None))[0], 'used': CSVQ.get(W6_NO, (None, None))[1], 'rows': []}
+    comb = {}
+    for r in w5['rows']:
+        comb[r[0]] = comb.get(r[0], 0) + r[3]
+    r5 = {id(r): round(r[3] * round(comb[r[0]] * W5_RATIO, 2) / comb[r[0]], 2) if comb[r[0]] else 0 for r in w5['rows']}
+    for fl, tot in comb.items():
+        rs = [r for r in w5['rows'] if r[0] == fl]
+        big = max(rs, key=lambda r: r[3])  # max 取第一個最大值，與線上試算表拆分方式一致
+        r5[id(big)] = round(r5[id(big)] + round(round(tot * W5_RATIO, 2) - sum(r5[id(r)] for r in rs), 2), 2)
+    new5 = []
+    for r in w5['rows']:
+        q5 = r5[id(r)]
+        new5.append([r[0], r[1], r[2], q5] + r[4:])
+        w6['rows'].append([r[0], r[1], r[2], round(r[3] - q5, 4)] + r[4:])
+    w5['rows'] = new5
+    items.insert(items.index(w5) + 1, w6)
+
+
 out = []
 for cat, f in CATS:
     wb = openpyxl.load_workbook(f, read_only=True)
@@ -157,12 +195,14 @@ for cat, f in CATS:
             cur['rows'].append([a.strip(), rid, nm, q])
     for it in items:
         it['rows'] = merge(it['rows'])
+    if cat == '油漆':
+        split_w5_w6(items, meta)
     if cat == '門窗':
         expand_tags(wb, items)
     out.append({'cat': cat, 'items': [i for i in items if i['rows']]})
 
 # 地坪 F2、F3、F12（EPOXY、粉光）與 F13（天然石材）只在根目錄分層數量表的房間明細
-wb = openpyxl.load_workbook('分層數量表_地坪及貼面磚.xlsx', read_only=True, data_only=True)
+wb = openpyxl.load_workbook(ref('分層數量表_地坪及貼面磚.xlsx'), read_only=True, data_only=True)
 meta = {}
 for r in wb['分層數量表'].iter_rows(values_only=True, max_row=32):
     if isinstance(r[0], str) and r[0].startswith('I.甲'):

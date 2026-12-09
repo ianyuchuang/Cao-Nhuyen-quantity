@@ -7,6 +7,8 @@ from openpyxl.styles import Font, PatternFill, Alignment
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 CSV = os.path.join(ROOT, '高軟每日施工內容(正式版) - 施工-實際進度 (修訂2版).csv')
+if not os.path.exists(CSV):  # 含單價的檔案移到「ZZ - 參考資料/」（不進 git）
+    CSV = os.path.join(ROOT, 'ZZ - 參考資料', os.path.basename(CSV))
 OUT = os.path.join(HERE, '工項進度登記_匯入.xlsx')
 VERSION = '2026-11-18'
 FLOORS = ['代號層', '筏基層', 'B3F', 'B2F', 'B1F', '1F', '2F', '3F', '4F', '5F', '6F', '7F', '8F', '9F', '10F', '11F', '屋突層']
