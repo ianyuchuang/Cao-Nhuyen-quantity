@@ -8,6 +8,10 @@ function onOpen() {
     .addItem('設定期初', 'menuSetOpening')
     .addItem('從進度紀錄重建目前進度', 'menuRebuildCurrent')
     .addSeparator()
+    .addItem('前日差值回填正式版', 'menuWritebackOneStep')
+    .addItem('前日差值回填：只產生預覽', 'menuWritebackPreview')
+    .addItem('前日差值回填：依預覽寫入', 'menuWritebackApply')
+    .addSeparator()
     .addItem('安裝每日同步觸發（每天 02:00）', 'installTriggers')
     .addItem('移除每日同步觸發', 'removeTriggers')
     .addItem('清除權限快取', 'clearAclCache')
@@ -37,7 +41,7 @@ function onEdit(e) {
 function menuSync() {
   var ui = ui_();
   if (ui && ui.alert('從正式版同步主表',
-    '會以正式版「' + CFG.OFFICIAL_SHEET + '」覆蓋本表「' + CFG.SH.MAIN + '」（正式版只讀取、不會被修改）。\n約需 1～2 分鐘，要繼續嗎？',
+    '會以正式版「' + CFG.OFFICIAL_SHEET + '」覆蓋本表「' + CFG.SH.MAIN + '」（同步只讀取正式版、不會修改它）。\n約需 1～2 分鐘，要繼續嗎？',
     ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
   var r = syncFromOfficial();
   var a = r.autoMat || { added: [] };

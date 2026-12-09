@@ -2,11 +2,12 @@
  * 工項進度登記 API － 設定與共用工具
  *
  * 綁定試算表「工項進度登記」。
- * 正式版「高軟每日施工內容(正式版)」只讀：本程式任何地方都不寫入正式版。
+ * 正式版「高軟每日施工內容(正式版)」：只有選單「回填正式版」（Writeback.gs）會寫入，
+ * 而且只寫網站管理層級「昨天」那一格的差額；同步、網頁 API 都只讀正式版。
  */
 
 var CFG = {
-  // 正式版（只讀）
+  // 正式版（同步只讀；回填見 Writeback.gs）
   OFFICIAL_ID: '1oO2lMHtFcavM2qS63l1Cpny-SLgWkavh87AVmFcGJQI',
   OFFICIAL_SHEET: '施工-實際進度 (修訂2版)',
 
@@ -76,8 +77,8 @@ function tagStepsFor_(itemName) {
 
 // ---------- 共用工具 ----------
 /**
- * 本試算表。權限範圍只有 spreadsheets.currentonly（只能改綁定的這份）＋ spreadsheets.readonly（其他試算表只能讀），
- * 所以正式版由 Google 權限保證唯讀，程式就算寫錯也改不到。
+ * 本試算表。2026-12-09 起權限範圍改為 spreadsheets（可寫其他試算表），以便選單「回填正式版」寫入正式版；
+ * 除 Writeback.gs 外，程式只用 Sheets API 的讀取方法存取正式版。
  */
 function ss_() {
   return SpreadsheetApp.getActiveSpreadsheet();

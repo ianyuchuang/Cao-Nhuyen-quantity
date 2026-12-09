@@ -408,13 +408,19 @@ ok(mcall({ uuid: 'MAT5-00006', lv: 'x'.repeat(500), qty: 1 }).message.length < 8
 let matBusy = 0; for (let i = 0; i < 12; i++) if (mcall({ uuid: 'MAT5-1' + String(i).padStart(4, '0'), lv: 'A.2', qty: 0.1 }).error === 'busy') matBusy++;
 ok(matBusy >= 2, '進料每個帳號每分鐘最多 10 筆（這分鐘已用 1 筆，第 11、12 筆 busy）');
 
-// ---------- 15. Fable 第 6 項：正式版只讀 ----------
+// ---------- 15. 正式版：同步只讀；寫入只在 Writeback.gs（2026-12-09 使用者決定可手動回填） ----------
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'appsscript.json'), 'utf8'));
-ok(!manifest.oauthScopes.some(x => /\/auth\/(spreadsheets|drive|drive\.file)$/.test(x)) && manifest.oauthScopes.includes('https://www.googleapis.com/auth/spreadsheets.readonly') && manifest.oauthScopes.includes('https://www.googleapis.com/auth/spreadsheets.currentonly'),
-  '權限範圍：只有 spreadsheets.currentonly（本試算表）＋ spreadsheets.readonly（其他只讀），沒有可編輯所有試算表／雲端硬碟的範圍');
-const allSrc = fs.readdirSync(DIR).filter(f => f.endsWith('.gs')).map(f => fs.readFileSync(path.join(DIR, f), 'utf8')).join('\n');
-ok(!/openById\(/.test(allSrc) && !/\.copyTo\(/.test(allSrc) && !/Sheets\.Spreadsheets\.(batchUpdate|create)|Values\.(update|append|clear|batchUpdate|batchClear)/.test(allSrc),
-  '程式沒有 openById、copyTo，Sheets API 只用 get（沒有任何寫入呼叫）');
+ok(manifest.oauthScopes.includes('https://www.googleapis.com/auth/spreadsheets') && !manifest.oauthScopes.some(x => /\/auth\/(drive|drive\.file)$/.test(x)),
+  '權限範圍：spreadsheets（回填正式版需要），沒有雲端硬碟範圍');
+const srcOf = f => fs.readFileSync(path.join(DIR, f), 'utf8');
+const writeRe = /Sheets\.Spreadsheets\.(batchUpdate|create)|Values\.(update|append|clear|batchUpdate|batchClear)/;
+const allSrc = fs.readdirSync(DIR).filter(f => f.endsWith('.gs')).map(srcOf).join('\n');
+const nonWbSrc = fs.readdirSync(DIR).filter(f => f.endsWith('.gs') && f !== 'Writeback.gs').map(srcOf).join('\n');
+ok(!/openById\(/.test(allSrc) && !/\.copyTo\(/.test(allSrc) && !writeRe.test(nonWbSrc),
+  '程式沒有 openById、copyTo；Writeback.gs 以外 Sheets API 只用 get');
+ok((srcOf('Writeback.gs').match(/Values\.batchUpdate\(/g) || []).length === 1 && !/Values\.(update|append|clear|batchClear)|Spreadsheets\.(batchUpdate|create)/.test(srcOf('Writeback.gs')),
+  'Writeback.gs 只有一個寫入呼叫（Values.batchUpdate）');
+ok(!/Writeback|menuWriteback|applyWriteback_/.test(srcOf('Api.gs') + srcOf('Auth.gs')), '網頁 API 不會呼叫回填');
 ok(manifest.dependencies.enabledAdvancedServices.some(x => x.serviceId === 'sheets'), '啟用 Sheets 進階服務（唯讀權限讀正式版）');
 const official = main.d.map(r => r.slice());
 official[5][6] = 77;
@@ -627,6 +633,107 @@ mr = mcall({ uuid: 'MT-0000005', lv: 'A.2', target: 0, base: m0 + 0.3, note: '�
 ok(mr.ok && mr.sum === 0, '進料調到 0（有備註）→ 累計剛好 0，不會因捨入被拒');
 ok(mcall({ uuid: 'MT-0000006', lv: 'A.2', target: 999, base: 0, note: 'x' }).error === 'bad_request', '進料目標超過圖面 2 倍 → 拒絕');
 set.d[glRow2][1] = glSave2; cache.clear();
+
+// ---------- 17. 回填正式版（差額補到昨天） ----------
+{
+  const S = n => n; // 表頭日期直接用文字
+  const H = ['層級', '項目', '單位', '單價', '數量', '複價', '使用數量', '剩餘數量', '執行率', '已使用', '2026-11-01', '2026-11-20', '2026-11-21', '2026-11-22'];
+  const off = [[], [], H,
+    ['L1', '甲', 'M2', 1, 100, 100, '', '', '', '', 10, 5, '', 7],
+    ['L2', '乙', 'M2', 1, 100, 100, '', '', '', '', 10, '', 4, ''],
+    ['L3', '丙', 'M2', 1, 100, 100, '', '', '', '', 30, '', '', ''],
+    ['L4', '丁', 'M2', 1, 100, 100, '', '', '', '', 1, '', 2, ''],
+    ['L5', '戊', 'M2', 1, 100, 100, '', '', '', '', 12, '', '', ''],
+    ['L7', '庚', 'M2', 1, 100, 100, '', '', '', '', 1, '', '', ''],
+    ['L7', '庚', 'M2', 1, 100, 100, '', '', '', '', 1, '', '', ''],
+    ['L8', '辛', 'M2', 1, 100, 100, '', '', '', '', 1, '', '字', '']];
+  const fcol = off.map((r, i) => i === 6 ? '=K7' : r[12]);
+  const web = { dates: ['2026-11-01', '2026-11-20', '2026-11-21', '2026-11-22'], rows: {
+    L1: { J: 10, d: ['', 3, 8, 100] },          // 21 vs 正式版 15 → +6，原值空白
+    L2: { J: 10, d: ['', '', 6, ''] },          // 16 vs 14 → +2，原值 4 → 6
+    L3: { J: 10, d: ['', '', 5, ''] },          // 15 vs 30 → 負數略過
+    L4: { J: 10, d: ['', '', '', ''] },         // 目標格公式 → 略過
+    L5: { J: 12, d: ['', '', 0.009, ''] },      // 差 0.009 → 視為一致（門檻 0.01）
+    L6: { J: 1, d: [] }, L7: { J: 5, d: [] }, L8: { J: 5, d: [] } } };
+  const r = ctx.computeWriteback_(off, fcol, web, ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L1', 'L9'], '2026-11-21');
+  const it = lv => r.items.find(x => x.lv === lv), sk = lv => (r.skipped.find(x => x.lv === lv) || {}).why;
+  ok(r.col === 13 && r.items.length === 2, '回填計算：目標欄＝2026-11-21（M 欄），2 格待寫入');
+  ok(it('L1').add === 6 && it('L1').old === '' && it('L1').val === 6 && it('L1').row === 4, '網站 21、正式版 15（目標日之後的 7 不算）→ 補 6 到空白格');
+  ok(it('L2').old === 4 && it('L2').val === 6, '目標格原有 4（同事填的）→ 加上差額 2 變 6');
+  ok(/負/.test(sk('L3')) && /公式/.test(sk('L4')) && /找不到/.test(sk('L6')) && /重複/.test(sk('L7')) && /文字/.test(sk('L8')), '負數、公式、找不到、重複、文字 → 略過並列出');
+  ok(!it('L5') && !sk('L5') && !sk('L9'), '差額 < 0.01 視為一致；網站沒有的層級不處理');
+  const rx = ctx.computeWriteback_(off, fcol, web, ['L1', 'L2', 'L5'], '2026-11-21', { L1: 1, L5: 1 });
+  ok(!rx.items.some(x => x.lv === 'L1') && /設定排除/.test((rx.skipped.find(x => x.lv === 'L1') || {}).why) && rx.items.length === 1 && !rx.skipped.some(x => x.lv === 'L5'),
+    '設定排除的層級不寫、列為略過（一致的層級不列）');
+  ok(ctx.computeWriteback_(off, fcol, web, ['L1'], '2026-11-25').error, '正式版沒有目標日期欄 → 錯誤');
+
+  // 整合：預覽 → 正式版有人改 → 寫入只寫沒變的格子
+  const target = '2026-11-19';   // 測試的「今天」固定 2026-11-20
+  ok(ctx.addDays_(ctx.todayStr_(), -1) === target, '目標日期＝昨天');
+  cache.clear(); ctx.clearLocCache_();
+  const offI = main.d.map(r => r.slice());
+  const tc = dcol(target);
+  const levels = ['A.1', 'A.2', 'A.3'];
+  const offRow = lv => offI.findIndex(r => String(r[0]).trim() === lv);
+  const webCum = lv => { let s = Number(daily.get(drow(lv), 10)) || 0; for (let c = 11; c <= tc; c++) s += Number(daily.get(drow(lv), c)) || 0; return s; };
+  levels.forEach(lv => { const i = offRow(lv); for (let c = 11; c <= W; c++) offI[i][c - 1] = ''; offI[i][10] = 0; });
+  offI[offRow('A.2')][tc - 1] = 0.01;   // 同事在昨天填了 0.01
+  const wbCalls = [];
+  const ucache = new Map();
+  ctx.CacheService.getUserCache = () => ({ get: k => ucache.has(k) ? ucache.get(k) : null, put: (k, v) => ucache.set(k, v), remove: k => ucache.delete(k) });
+  ctx.Session = { getActiveUser: () => ({ getEmail: () => 'boss@x.com' }) };
+  ctx.Sheets = { Spreadsheets: {
+    get: () => ({ sheets: [{ properties: { title: ctx.CFG.OFFICIAL_SHEET, gridProperties: { rowCount: offI.length, columnCount: W, frozenRowCount: 3, frozenColumnCount: 9 } } }] }),
+    Values: {
+      get: (id, range, o) => o.majorDimension === 'COLUMNS'
+        ? (wbCalls.push('formula ' + range), { values: [offI.map(r => r[tc - 1] === undefined ? '' : r[tc - 1])] })
+        : { values: offI.map(r => r.map(toSerial)) },
+      batchUpdate: (res, id) => { wbCalls.push(res); res.data.forEach(d => { const m = d.range.match(/!([A-Z]+)(\d+)$/); offI[+m[2] - 1][tc - 1] = d.values[0][0]; }); }
+    } } };
+  if (!Sheet.prototype.clearContents) Sheet.prototype.clearContents = function () { this.d = [[]]; return this; };
+  ok(Object.keys(ctx.writebackExcludes_()).length === 0, '「設定」沒有回填排除層級 → 不排除');
+  const glR = set.d.length; set.d.push(['回填排除層級', 'A.3、 X.9', '']);
+  const ex = ctx.writebackExcludes_();
+  ok(ex['A.3'] && ex['X.9'] && Object.keys(ex).length === 2, '「設定」回填排除層級：頓號、空白分隔都可；不經設定快取，改完立即生效');
+  set.d.splice(glR, 1); ctx.SETTINGS_MEMO_ = null; cache.clear();
+  const plan = ctx.menuWritebackPreview();
+  const exp = levels.filter(lv => webCum(lv) - (offI[offRow(lv)][tc - 1] || 0) >= 0.01);
+  ok(plan.target === target && plan.items.length === exp.length && exp.length >= 2, '預覽：網站管理層級中網站累計較多的都列入（' + exp.length + ' 格）');
+  ok(wbCalls[0] === 'formula ' + "'" + ctx.CFG.OFFICIAL_SHEET + "'!" + ctx.colLetter_(tc) + '1:' + ctx.colLetter_(tc), '預覽只讀目標欄公式，沒有寫入');
+  const pv = SS.getSheetByName('回填正式版預覽');
+  ok(pv && pv.d.slice(3).filter(r => r[8] === '待寫入').length === exp.length, '預覽寫到「回填正式版預覽」分頁');
+  const a2 = plan.items.find(x => x.lv === 'A.2');
+  ok(a2 && a2.old === 0.01 && Math.abs(a2.val - webCum('A.2')) < 0.001, 'A.2 昨天原值 0.01 → 寫入後＝網站累計');
+  offI[offRow('A.1')][tc - 1] = 0.5;    // 預覽後有人改了 A.1 昨天那格
+  const res = ctx.applyWriteback_(JSON.parse(ucache.get('wb_plan')));
+  ok(res.changed.includes('A.1') && !res.written.some(x => x.lv === 'A.1') && offI[offRow('A.1')][tc - 1] === 0.5, '預覽後被改過的格子不寫入並列出');
+  ok(res.written.length === exp.length - 1 && wbCalls.filter(x => typeof x === 'object').length === 1 && wbCalls[wbCalls.length - 1].valueInputOption === 'RAW', '其他格子一次 batchUpdate（RAW）寫入');
+  ok(Math.abs(offI[offRow('A.2')][tc - 1] - webCum('A.2')) < 0.001 && offI.length === main.d.length, '寫入後正式版 A.2 昨天＝網站累計，正式版列數不變');
+  const lg = SS.getSheetByName('回填紀錄');
+  ok(lg && lg.getLastRow() === 1 + res.written.length && lg.get(2, 2) === 'boss@x.com', '寫入記到「回填紀錄」（含執行者）');
+  ok(!ucache.has('wb_plan'), '寫入後預覽失效，不能重複寫');
+  const again = ctx.buildWritebackPlan_();
+  ok(!again.items.some(x => x.lv === 'A.2'), '再算一次：已補的層級不再出現');
+
+  // 選單「前日差值回填正式版」：一步完成（列清單 → 確定才寫）
+  offI[offRow('A.1')][tc - 1] = '';
+  const nWrites = () => wbCalls.filter(x => typeof x === 'object').length;
+  const w0 = nWrites();
+  const r0 = ctx.menuWritebackOneStep();
+  ok(r0.noUi && nWrites() === w0, '一步回填：沒有 UI（編輯器、觸發器）→ 不寫入');
+  const alerts = []; let answer = 'CANCEL';
+  const ui = { ButtonSet: { OK_CANCEL: 1 }, Button: { OK: 'OK', CANCEL: 'CANCEL' }, alert: (t, m) => { alerts.push(String(t) + '\n' + (m || '')); return answer; } };
+  const saveUi = ctx.SpreadsheetApp.getUi; ctx.SpreadsheetApp.getUi = () => ui;
+  const r1 = ctx.menuWritebackOneStep();
+  ok(r1.cancelled && nWrites() === w0 && offI[offRow('A.1')][tc - 1] === '' && /待寫入 \d+ 格/.test(alerts[0]) && alerts[0].includes('A.1'), '一步回填：對話框列出要寫的格子，按取消 → 不寫入');
+  answer = 'OK'; alerts.length = 0;
+  const r2 = ctx.menuWritebackOneStep();
+  ok(r2.written.some(x => x.lv === 'A.1') && nWrites() === w0 + 1 && Math.abs(offI[offRow('A.1')][tc - 1] - webCum('A.1')) < 0.001 && /已寫入正式版/.test(alerts[1]), '一步回填：按確定 → 寫入並提示');
+  alerts.length = 0;
+  ctx.menuWritebackOneStep();
+  ok(alerts.length === 1 && /沒有需要回填/.test(alerts[0]) && nWrites() === w0 + 1, '一步回填：沒有差額 → 提示、不寫入');
+  ctx.SpreadsheetApp.getUi = saveUi;
+}
 
 console.log('\n全部通過');
 

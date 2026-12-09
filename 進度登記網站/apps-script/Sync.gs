@@ -1,9 +1,7 @@
 /**
  * 從正式版同步主表「施工-實際進度」（只讀正式版）
  *
- * 權限範圍只有 spreadsheets.currentonly（只能改本試算表）＋ spreadsheets.readonly（其他試算表只能讀），
- * 所以正式版由 Google 權限保證唯讀。SpreadsheetApp 開其他試算表需要完整權限不能用，
- * 改用 Sheets API（進階服務 Sheets）的 spreadsheets.get / values.get 讀取。
+ * 用 Sheets API（進階服務 Sheets）的 spreadsheets.get / values.get 讀取正式版；寫入正式版只在 Writeback.gs（選單「回填正式版」）。
  * 做法：讀正式版「施工-實際進度 (修訂2版)」算好的數值（不帶公式：正式版公式參照它自己的其他工作表，帶過來會變 #REF!），
  * 寫進本表主表。主表的格式保留不動（正式版新增列時，新列沿用上一列格式）；凍結列欄跟正式版一致。
  * 主表工作表本身不刪除，其他工作表對它的參照不會失效。
@@ -85,7 +83,7 @@ function serialToDate_(n) {
 }
 
 /**
- * 檢查用（在 Apps Script 編輯器執行）：確認權限範圍沒有「編輯所有試算表」，並試讀正式版。只讀，不寫入正式版。
+ * 檢查用（在 Apps Script 編輯器執行）：列出權限範圍，並試讀正式版。只讀，不寫入正式版。
  */
 function officialAccessCheck() {
   var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(ScriptApp.getOAuthToken()),
@@ -94,7 +92,7 @@ function officialAccessCheck() {
   var full = scopes.filter(function (x) { return /\/auth\/(spreadsheets|drive|drive\.file)$/.test(x); });
   var off = readOfficial_();
   var msg = '權限範圍：' + scopes.map(function (x) { return x.replace('https://www.googleapis.com/auth/', ''); }).join('、') +
-    '\n可編輯所有試算表／雲端硬碟的範圍：' + (full.length ? full.join('、') + '（不應出現）' : '無') +
+    '\n可寫入其他試算表的範圍：' + (full.length ? full.join('、') + '（回填正式版需要 spreadsheets）' : '無（回填正式版會失敗）') +
     '\n正式版「' + CFG.OFFICIAL_SHEET + '」：' + off.R + ' 列 × ' + off.C + ' 欄，A' + (CFG.HEADER_ROWS + 1) + '＝' + off.values[CFG.HEADER_ROWS][0] +
     '，第一個日期欄＝' + off.values[CFG.HEADER_ROWS - 1][CFG.COL_FIRST_DATE - 1];
   console.log(msg);
