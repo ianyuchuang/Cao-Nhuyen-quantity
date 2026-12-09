@@ -11,6 +11,13 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 sys.stdout.reconfigure(encoding='utf-8')
 ROOT = r'D:\分層數量'
+
+
+def ref(name):
+    """根目錄找不到就讀「ZZ - 參考資料/」（含單價的資料、用印圖、DWG 移到那裡，不進 git）"""
+    p = os.path.join(ROOT, name)
+    return p if os.path.exists(p) else os.path.join(ROOT, 'ZZ - 參考資料', name)
+
 OUT = os.path.join(ROOT, '天然石材數量')
 SP = os.path.dirname(os.path.abspath(__file__))
 WALLS = json.load(open(os.path.join(SP, 'walls.json'), encoding='utf-8'))
@@ -243,7 +250,7 @@ NOPOLY = {('1F', '126'): (3508, 840, 3918, 1352), ('2F', '225'): (3517, 1485, 40
 FX0, FY0, FX1, FY1 = 90, 90, 4870, 2715
 
 def render_page(pdf, pg):
-    doc = fitz.open(os.path.join(ROOT, pdf))
+    doc = fitz.open(ref(pdf))
     pix = doc[pg].get_pixmap(dpi=300, colorspace=fitz.csGRAY)
     im = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w).copy()
     return cv2.addWeighted(im, 1.6, cv2.GaussianBlur(im, (0, 0), 1.2), -0.6, 0)

@@ -9,6 +9,13 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 SP = os.path.dirname(os.path.abspath(__file__))
 ROOT = r'D:\分層數量'
+
+
+def ref(name):
+    """根目錄找不到就讀「ZZ - 參考資料/」（含單價的資料、用印圖、DWG 移到那裡，不進 git）"""
+    p = os.path.join(ROOT, name)
+    return p if os.path.exists(p) else os.path.join(ROOT, 'ZZ - 參考資料', name)
+
 OUT = os.path.join(ROOT, '高架地板數量')
 os.makedirs(os.path.join(OUT, '3F'), exist_ok=True)
 
@@ -209,7 +216,7 @@ FONT = r'C:\Windows\Fonts\msjh.ttc'; FONTB = r'C:\Windows\Fonts\msjhbd.ttc'
 def F(sz, b=False): return ImageFont.truetype(FONTB if b else FONT, sz)
 FILL = (255, 140, 0); EDGE = (200, 80, 0)
 
-doc = fitz.open(os.path.join(ROOT, 'A2-08~A2-17(260916)印.pdf'))
+doc = fitz.open(ref('A2-08~A2-17(260916)印.pdf'))
 pix = doc[1].get_pixmap(dpi=300, colorspace=fitz.csGRAY)
 page = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w).copy()
 blur = cv2.GaussianBlur(page, (0, 0), 1.2)

@@ -10,6 +10,13 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 ROOT = r'D:\分層數量'
+
+
+def ref(name):
+    """根目錄找不到就讀「ZZ - 參考資料/」（含單價的資料、用印圖、DWG 移到那裡，不進 git）"""
+    p = os.path.join(ROOT, name)
+    return p if os.path.exists(p) else os.path.join(ROOT, 'ZZ - 參考資料', name)
+
 OUT = os.path.join(ROOT, '天然石材數量')
 
 # ---------- 比例尺（cm/像素，300 dpi） ----------
@@ -290,7 +297,7 @@ COL = {'F15': ((0, 170, 120), (0, 110, 70)), 'F16': ((150, 140, 0), (100, 90, 0)
 NAMEC = {'F15': 'F15-地坪2cm厚天然石材(細鑿面)含刻溝止滑處理', 'F16': 'F16-地坪2cm厚天然石材(燒面)'}
 
 def render(pdf, pg):
-    doc = fitz.open(os.path.join(ROOT, pdf))
+    doc = fitz.open(ref(pdf))
     pix = doc[pg].get_pixmap(dpi=300, colorspace=fitz.csGRAY)
     page = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w).copy()
     blur = cv2.GaussianBlur(page, (0, 0), 1.2)

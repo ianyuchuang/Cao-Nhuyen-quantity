@@ -8,7 +8,7 @@ cal=json.load(open(SP+'calib.json',encoding='utf-8'))
 segs=None
 WALL={'Wall-DW','WALL-DW15','Wall-DW單','Wall-RC','Wall-RC20以上','Wall-HB','Wall-CW','S-CONC','WALL-石材','DW-CW帷幕平','DW','門扇','E-DOOR'}
 def room_rows():
-    wb=openpyxl.load_workbook(ROOT+'分層數量表_地坪及貼面磚.xlsx',read_only=True,data_only=True)
+    wb=openpyxl.load_workbook(REF('分層數量表_地坪及貼面磚.xlsx'),read_only=True,data_only=True)
     return [r for r in list(wb['房間明細'].iter_rows(values_only=True))[1:] if r[0]]
 AREA={}; _AREA_DONE=[False]
 TAGS=load_tags()

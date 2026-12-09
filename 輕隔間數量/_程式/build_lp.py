@@ -12,6 +12,13 @@ import openpyxl
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = 'D:/分層數量'
+
+
+def ref(name):
+    """根目錄找不到就讀「ZZ - 參考資料/」（含單價的資料、用印圖、DWG 移到那裡，不進 git）"""
+    p = f'{ROOT}/{name}'
+    return p if os.path.exists(p) else f'{ROOT}/ZZ - 參考資料/{name}'
+
 FLOORS = ['1F', '2F', '3F', '4F', '5F', '6F', '7F', '8F', '9F', '10F', '11F', '屋突層']
 SHEET = {f'{i}F': f'A10-{i:02d}' for i in range(1, 12)}
 SHEET['屋突層'] = 'A10-12/13'
@@ -23,14 +30,14 @@ ITEMS = [('A1', 'I.甲.壹.六.3.1'), ('A2', 'I.甲.壹.六.3.2'), ('B', 'I.甲.
 
 # 合約與品名（每日施工內容 CSV）
 CSVQ = {}
-for r in csv.reader(open(f'{ROOT}/高軟每日施工內容(正式版) - 施工-實際進度 (修訂2版).csv', encoding='utf-8-sig')):
+for r in csv.reader(open(ref('高軟每日施工內容(正式版) - 施工-實際進度 (修訂2版).csv'), encoding='utf-8-sig')):
     no = r[0].strip()
     if no.startswith('I.甲.壹.六.3.'):
         CSVQ[no] = (r[1].strip(), r[2].strip(), float(r[4].replace(',', '')), r[8].strip())
 
 # 房名（地坪房間明細）
 NAMES = {}
-wb = openpyxl.load_workbook(f'{ROOT}/分層數量表_地坪及貼面磚.xlsx', read_only=True, data_only=True)
+wb = openpyxl.load_workbook(ref('分層數量表_地坪及貼面磚.xlsx'), read_only=True, data_only=True)
 for r in list(wb['房間明細'].iter_rows(values_only=True))[1:]:
     if r[0] and r[2]:
         for rid in re.split(r'[+/]', str(r[2])):

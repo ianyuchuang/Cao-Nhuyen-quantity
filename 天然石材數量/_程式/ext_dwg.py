@@ -5,7 +5,9 @@ CACHE=os.path.join(os.environ.get('TEMP','.'),'stone_cache'); os.makedirs(CACHE,
 if not os.path.exists(os.path.join(CACHE,'elev.pkl')):
     import shutil, sys as _s; _s.path.insert(0,_HERE)
     dwg=os.path.join(CACHE,'elev.dwg'); dxf=os.path.join(CACHE,'elev.dxf')
-    shutil.copy(r'D:\分層數量\A3-01_各向立面250304.dwg',dwg)
+    src=r'D:\分層數量\A3-01_各向立面250304.dwg'
+    if not os.path.exists(src): src=r'D:\分層數量\ZZ - 參考資料\A3-01_各向立面250304.dwg'  # 根目錄找不到就讀「ZZ - 參考資料/」（含單價的資料、用印圖、DWG 移到那裡，不進 git）
+    shutil.copy(src,dwg)
     subprocess.run([r'D:\分層數量\工具\LibreDWG-0.14-win64\dwg2dxf.exe','-y','-o',dxf,dwg],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     from rend import collect; collect(dxf,os.path.join(CACHE,'elev.pkl'))
 

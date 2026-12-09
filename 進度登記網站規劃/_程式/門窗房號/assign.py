@@ -23,7 +23,7 @@ def rclass(fl,n):
 rows=[]
 maps={}
 RECT=collections.defaultdict(dict)
-_wb=openpyxl.load_workbook(ROOT+'分層數量表_地坪及貼面磚.xlsx',read_only=True,data_only=True)
+_wb=openpyxl.load_workbook(REF('分層數量表_地坪及貼面磚.xlsx'),read_only=True,data_only=True)
 for r in list(_wb['房間明細'].iter_rows(values_only=True))[1:]:
     mm_=re.search(r'rect x(\d+)-(\d+) y(\d+)-(\d+)',str(r[7] or ''))
     if r[0] and mm_ and re.match(r'^[A-Z]?\d{2,4}[a-z]?$',str(r[2])): RECT[r[0]][str(r[2])]=tuple(int(v) for v in mm_.groups())

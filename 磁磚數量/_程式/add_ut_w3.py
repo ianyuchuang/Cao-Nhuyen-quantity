@@ -3,7 +3,7 @@
 UT 牆深度取平面圖 D 牆寬 0.20 m；兩端頂到外牆或管道間，無外露端面。
 UT 正面取代被遮住的原牆面，W3 原「周長×高」已含，不重算。
 """
-import re, sys, openpyxl
+import os, re, sys, openpyxl
 sys.stdout.reconfigure(encoding='utf-8')
 DEPTH = 0.20
 # 房號 -> (UT 各段長度 m)
@@ -39,6 +39,8 @@ wb.save(p1)
 
 # 2) 分層數量表：牆面貼磚明細 + W3 列
 p2 = '分層數量表_地坪及貼面磚.xlsx'
+if not os.path.exists(p2):  # 根目錄找不到就讀「ZZ - 參考資料/」（含單價的資料、用印圖、DWG 移到那裡，不進 git）
+    p2 = os.path.join('ZZ - 參考資料', p2)
 wb = openpyxl.load_workbook(p2)
 m = wb['牆面貼磚明細']
 hdr = [c.value for c in m[1]]

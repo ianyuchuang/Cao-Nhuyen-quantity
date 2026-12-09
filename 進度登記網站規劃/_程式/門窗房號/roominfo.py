@@ -12,7 +12,7 @@ def web_rooms():
                     web[r[0]].setdefault(str(r[1]), r[2])
     return web
 def sheet_rooms():
-    wb=openpyxl.load_workbook(ROOT+'分層數量表_地坪及貼面磚.xlsx',read_only=True,data_only=True)
+    wb=openpyxl.load_workbook(REF('分層數量表_地坪及貼面磚.xlsx'),read_only=True,data_only=True)
     info={}
     for r in list(wb['房間明細'].iter_rows(values_only=True))[1:]:
         if not r[0]: continue

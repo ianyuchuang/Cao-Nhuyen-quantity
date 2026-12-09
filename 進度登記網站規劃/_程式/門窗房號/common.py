@@ -13,6 +13,10 @@ def band(y):
     if n==13: return '屋突貳層'
     return None
 import os
+# 根目錄找不到就讀「ZZ - 參考資料/」（含單價的資料、用印圖、DWG 移到那裡，不進 git）
+def REF(name):
+    p=ROOT+name
+    return p if os.path.exists(p) else ROOT+'ZZ - 參考資料/'+name
 # 工作資料夾（DXF、掃描圖、中間檔；不進 git）：環境變數 DOOR_WORK，預設本資料夾下 _work/
 SP=os.environ.get('DOOR_WORK', os.path.join(os.path.dirname(os.path.abspath(__file__)),'_work'))+'/'
 def load_dwg():
