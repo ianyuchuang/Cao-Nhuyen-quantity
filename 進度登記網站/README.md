@@ -37,10 +37,10 @@
 | 每日同步觸發 | 2026-11-19 已安裝：每天 02:00（台北）執行 `nightlyJob`＝從正式版同步主表＋全部重算；觸發器用「上端」（最新儲存的程式碼） |
 | GitHub Pages | `https://ianyuchuang.github.io/Cao-Nhuyen-quantity/`，來源為 `gh-pages` 分支（只含 `web/` 的檔案＋`.nojekyll`，與 `main` 無共同歷史） |
 
-**更新網頁**：改完 `web/` 後，在 `D:\分層數量` 執行下列指令，把 `web/` 打包成新的 `gh-pages` commit 推上去（不會切換分支、不動工作資料夾）：
+**更新網頁**：改完 `web/` 後，在 `D:\分層數量` 執行下列指令，把 `web/`（含 `plans/` 房間圖面圖塊）打包成新的 `gh-pages` commit 推上去（用暫存索引檔，不會切換分支、不動工作資料夾與 main 的索引）。`web/plans/` 是 `build.py` 產生的，main 不追蹤（.gitignore），所以要先跑過 build 再發布：
 
 ```bash
-git fetch origin gh-pages; T=$(mktemp); for f in index.html app.js rooms.js outbox.js style.css config.js demo.js privacy.html; do printf '100644 blob %s\t%s\n' "$(git hash-object -w "進度登記網站/web/$f")" "$f" >> "$T"; done; printf '100644 blob %s\t.nojekyll\n' "$(git hash-object -w --stdin </dev/null)" >> "$T"; C=$(echo "更新進度登記網站" | git commit-tree "$(git mktree < "$T")" -p origin/gh-pages); git push origin "$C:refs/heads/gh-pages"
+git fetch origin gh-pages; export GIT_INDEX_FILE="$(mktemp -u)"; git --work-tree="進度登記網站/web" add -A -f .; git update-index --add --cacheinfo "100644,$(git hash-object -w --stdin </dev/null),.nojekyll"; C=$(echo "更新進度登記網站" | git commit-tree "$(git write-tree)" -p origin/gh-pages); rm -f "$GIT_INDEX_FILE"; unset GIT_INDEX_FILE; git push origin "$C:refs/heads/gh-pages"
 ```
 
 ---
@@ -206,7 +206,7 @@ clasp push
 - **濫用**：請求上限 1 MB、一次最多 3000 筆、每個帳號每分鐘 60 次（未授權者也先限流，再自動加入人員表；計數的讀＋寫包在鎖裡，並行請求也不會超過，`withRateLock_`：document lock，取不到改 user lock，都不能用才照舊計數；健康檢查 GET 會回報 `lock`，2026-11-20 實測為 `document`）；待核准最多 200 筆（只算 A 欄有帳號的列，預先拉好的空白勾選框不算；新申請填進第一個空白列），名額滿時回「申請名額已滿，請直接聯絡管理者」，同一帳號 10 分鐘內不再搶鎖；UUID 去重；查表用無原型物件。
 - **上線日必填**（第 15 版起）：「設定」表的上線日空白或格式錯誤時，進度與進料登記一律拒絕（回 `config`，網頁把資料留在手機、修好後自動重送），不會變成可以補登任何過去日期。
 - **登入失敗不寫快取**：格式錯誤或驗不過的憑證不寫任何快取（第 14 版起已沒有負快取），未登入者無法大量寫入快取擠掉其他項目。
-- **進料登記**：日期不早於上線日、不晚於今天；單筆不超過圖面合計 2 倍；負數（退料、更正）必須寫備註；登記後累計不能小於 0；每個帳號每分鐘最多 10 筆（`MAT_RATE_PER_MIN`，第 15 版起在登記鎖內計數）。網頁送出前也做同樣檢查。
+- **進料登記**（2026-12-09 起網頁改填「累計進料 %」）：網頁依圖面合計換算成與目前累計的數量差額送出（後端仍存數量）；調低時自動帶備註「調低累計進料 a% → b%」。日期不早於上線日、不晚於今天；單筆不超過圖面合計 2 倍；負數（退料、更正）必須寫備註；登記後累計不能小於 0；每個帳號每分鐘最多 10 筆（`MAT_RATE_PER_MIN`，第 15 版起在登記鎖內計數）。網頁送出前也做同樣檢查。
 - **資料**：API 不讀主表，回傳只有數量、百分比與名稱，沒有單價、複價；錯誤訊息不含內部細節。
 - **網頁**：CSP（只允許本站、Google 登入與本部署的 Apps Script 路徑 `script.google.com/macros/s/<部署 ID>/`；換部署 ID 時 `web/index.html` 的 CSP 要跟 `web/config.js` 一起改，`tests/web-test.js` 會檢查）、離線佇列從 localStorage 讀回時檢查格式（`web/outbox.js`，格式不對的批次丟掉並提示，不會讓畫面卡住）、no-referrer、禁止被其他網站嵌入；所有畫面文字都跳脫；Google 登入不自動選帳號（共用手機）；登出時提醒還有沒送出的資料。
 - **權限範圍**：Apps Script 只要試算表、外部連線、觸發器、選單；不要雲端硬碟權限。
@@ -285,3 +285,19 @@ python -m http.server 8765 --directory web
 | 網站每日數量沒有值 | 「設定」表沒填上線日，或還沒「設定期初」；可按「全部重算」 |
 | 改了「位置」的圖面數量 | 選單「清除位置快取」再「全部重算」 |
 | 改程式後網站沒變 | Apps Script 要「管理部署作業 → 新版本」；GitHub Pages 要等 1～2 分鐘並重新整理 |
+
+## 房間圖面（2026-12-09）
+
+登記畫面（版面 A 進到房間）下方顯示該房間在**該工項分層數量圖**（各工項資料夾 `{樓層}/{樓層}_實際數量.png`）上的位置：裁切範圍＝房間外側最近的 X／Y 軸線再外擴 1.6 m，畫出軸線與圓圈標號；橘色虛線框＝房間範圍；可切「看整層」。
+
+- 程式：`進度登記網站規劃/_程式/房間圖面/`（`common.py` 設定、`calib.py` 校正、`build.py` 產生），工作檔在 `_work/`（不進 git）。
+- 重跑：`工具/LibreDWG-0.14-win64/dwg2dxf.exe -y -o _work/plan.dxf "ZZ - 參考資料/XREF_平面 260825.dwg"` → 用 ezdxf 取房號（`Room  number`）與格線圖塊存 `_work/dwg2.pkl`、`grid2.pkl` → `python calib.py` → `python build.py`。
+- 校正：每張圖偵測格線圓圈，與 DWG 格線配對求「DWG cm → 像素」比例與位移（誤差 1～3 像素）；圓圈被裁掉的圖（門窗、防水閘門、石材牆面局部放大）以 SIFT 對到同層已校正的圖；輕隔間圖由 DWG 直接繪製，依 `render_floors.py` 參數換算。7F、8F、B1F、屋突層 DWG 缺格線圖塊，借用同型樓層位移；屋突貳層軸線為 X4～X8、Y4a／Y5／Y6。
+- 房間範圍：DWG 房號點落在各「色塊」圖（天花板、隔音墊、貼面磚、防水、油漆、石材、塑木、高架）的色塊連通區，取兩張圖以上相同的最小範圍；沒有色塊的房間用房號點 ±3.5 m；房間ID 有多間（`201,219a`、`204~206`、`207209`）取聯集；沒有房號的部位（比例分配、欄杆、無房號門窗）顯示整層。地坪（EPOXY／粉光）沒有專屬圖，借用貼面磚圖。
+- 產出 `web/plans/index.js`（約 350 KB，進房間時才載入）與 `web/plans/<圖>/<列>_<欄>.webp`（512 像素圖塊，只存用得到的，約 94 MB）；`web/plans/` 不進 main，只發布到 gh-pages。
+- 圖面數量有改（重新產生 `_實際數量.png`）就重跑 `calib.py`（或 `calib.py <檔名片段>` 只重算該圖）與 `build.py`，再發布 gh-pages。
+
+## 讀取速度（2026-12-09）
+
+- 網頁把上次讀到的資料存在手機（`localStorage` 的 `progress-snap:<帳號>`，登出或未核准時刪除），登入時先顯示、背景再向伺服器更新；更新完成前畫面上方有提示、不能儲存（避免用舊值送出）。
+- Apps Script：同一請求只讀一次「設定」表；「位置」快取改 6 小時（在試算表編輯「位置」時 onEdit 立即清除，程式改「位置」後用選單「清除位置快取」）；bootstrap 回傳各步驟耗時 `t`（毫秒，累計；也寫進執行紀錄、網頁主控台），用來找慢的步驟。

@@ -187,3 +187,14 @@ dialog .list{max-height:60vh;overflow:auto;font-size:.82rem;display:grid;gap:0}
 dialog .list div{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:7px 0;border-bottom:1px solid var(--line2)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:6px;font-size:.88rem;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px);z-index:50}
 .toast.show{opacity:1}
+
+/* 房間圖面（plan.js） */
+.plan{padding:12px 14px 16px;display:grid;gap:8px}
+.plan-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.78rem;color:var(--muted)}
+.plan-tog{font:inherit;font-size:.76rem;padding:3px 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);cursor:pointer}
+.plan-svg{display:block;width:100%;height:auto;max-height:75vh;background:#fff;border:1px solid var(--line);border-radius:4px}
+.plan-grid{stroke:#d0421b;fill:none;opacity:.85}
+.plan-bub{fill:#fff;stroke:#d0421b}
+.plan-lab{fill:#d0421b;font-family:var(--mono);font-weight:600;text-anchor:middle;dominant-baseline:central}
+.plan-hl{fill:none;stroke:#f5a623;opacity:.9}
+.plan-msg{font-size:.78rem;margin:0}

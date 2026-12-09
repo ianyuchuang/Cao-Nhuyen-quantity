@@ -28,6 +28,7 @@ var CFG = {
   COL_USED: 7,           // 主表 G 使用數量
   COL_OPENING: 10,       // 網站每日數量 J 期初（主表 J 是「已使用」）
   COL_FIRST_DATE: 11,    // K 起為日期欄
+  LOC_TTL: 21600,        // 「位置」快取 6 小時（CacheService 上限）
   ACL_TTL: 600,          // 編輯者／共用名單快取 10 分鐘
   PEOPLE_TTL: 30,        // 人員表快取 30 秒（編輯人員表時 onEdit 也會立即清掉）
   PENDING_FULL_TTL: 600, // 待核准名額已滿時，同一帳號 10 分鐘內直接回覆、不再搶鎖
@@ -158,7 +159,9 @@ function colLetter_(n) {
 function lastDataRow_(sh) { return Math.max(sh.getLastRow(), 1); }
 
 // ---------- 「設定」表 ----------
+var SETTINGS_MEMO_ = null;   // 同一次執行（一個請求）只讀一次「設定」表
 function settings_() {
+  if (SETTINGS_MEMO_) return SETTINGS_MEMO_;
   var sh = sheet_(CFG.SH.SET);
   var v = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 2).getValues();
   var out = {};
@@ -166,6 +169,7 @@ function settings_() {
     var k = trim_(v[i][0]);
     if (k) out[k] = v[i][1];
   }
+  SETTINGS_MEMO_ = out;
   return out;
 }
 function getSetting_(key) { var s = settings_(); return s[key] == null ? '' : s[key]; }

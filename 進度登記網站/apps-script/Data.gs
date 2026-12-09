@@ -6,7 +6,7 @@
 function loadLocations_() {
   var sh = sheet_(CFG.SH.LOC);
   var n = sh.getLastRow() - 1;
-  // 快取鍵含列數：「位置」增刪列（例如合併部位）後立即失效；只改數量則最多 2 分鐘後生效（或選單「清除位置快取」）
+  // 快取 6 小時；鍵含列數：「位置」增刪列後立即失效；在試算表介面編輯「位置」時 onEdit 立即清除；用程式改「位置」後請執行選單「清除位置快取」（每日重算也會清）
   var cached = cacheGetBig_('locs');
   if (cached && cached.n === n) return indexLocations_(cached);
   var raw = { n: n, items: [], locs: [] };
@@ -32,7 +32,7 @@ function loadLocations_() {
         kind: kind, q: round_(num_(r[LOC_COL.QTY - 1]), 4), room: trim_(r[LOC_COL.ROOM - 1]) });
     });
   }
-  cachePutBig_('locs', raw, 120);
+  cachePutBig_('locs', raw, CFG.LOC_TTL);
   return indexLocations_(raw);
 }
 

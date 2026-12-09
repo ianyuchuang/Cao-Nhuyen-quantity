@@ -16,12 +16,13 @@ function onOpen() {
 }
 
 /**
- * 簡單觸發：在試算表編輯「人員」或「設定」表時清除權限快取，核准（勾選）立即生效。
+ * 簡單觸發：在試算表編輯「人員」或「設定」表時清除權限快取，核准（勾選）立即生效；編輯「位置」時清除位置快取。
  * 只在試算表介面手動編輯時觸發；用 API 或程式改寫不會觸發（最慢 PEOPLE_TTL 秒生效）。
  */
 function onEdit(e) {
   try {
     var name = e && e.range ? e.range.getSheet().getName() : '';
+    if (name === CFG.SH.LOC) { clearLocCache_(); console.log('「位置」已編輯，清除位置快取'); return; }
     if (name !== CFG.SH.PEOPLE && name !== CFG.SH.SET) return;
     clearAclCache_();
     console.log('「' + name + '」已編輯，清除權限快取');

@@ -23,11 +23,18 @@ function doPost(e) {
   return json_(handle_(req));
 }
 
+var T0_ = Date.now(), TIMES_ = {};
+/** 計時（毫秒）：寫進執行紀錄，bootstrap 也回傳給網頁，用來找讀取慢的步驟 */
+function tick_(name) { var n = Date.now(); TIMES_[name] = n - T0_; return n; }
+
 function handle_(req) {
   try {
+    T0_ = Date.now(); TIMES_ = {}; SETTINGS_MEMO_ = null;
     var user = verifyToken_(req.token);
+    tick_('verify');
     rateLimit_(user.email); // 未授權者也先限流，再做自動加入人員表
     var role = roleOf_(user.email);
+    tick_('role');
     if (!role) {
       var reg = registerPending_(user);
       if (reg === 'busy') return { ok: false, error: 'busy', message: '系統忙碌，請稍後重新整理此頁' };
@@ -39,6 +46,7 @@ function handle_(req) {
     }
     user.role = role;
     user.name = displayName_(user);
+    tick_('name');
     switch (req.action) {
       case 'bootstrap': return bootstrap_(user);
       case 'submit': return submit_(user, req);
@@ -71,9 +79,13 @@ function json_(o) {
  */
 function bootstrap_(user) {
   var L = loadLocations_();
+  tick_('locs');
   var cur = loadCurrent_();
+  tick_('cur');
   var daily = dailySummary_();
+  tick_('daily');
   var mats = materialSummary_();
+  tick_('mats');
 
   var items = L.items.map(function (it) {
     var d = daily[it.lv] || {};
@@ -89,12 +101,16 @@ function bootstrap_(user) {
     if (r.p === '' && !r.d) return;
     c[id] = [r.p === '' ? 0 : r.p, r.f, r.s, r.d, r.by];
   });
+  var goLive = goLive_(), version = trim_(getSetting_('數量版本'));
+  tick_('total');
+  console.log('bootstrap 耗時(ms，累計) ' + JSON.stringify(TIMES_));
   return {
     ok: true,
+    t: TIMES_,
     user: { email: user.email, name: user.name, role: user.role },
-    goLive: goLive_(),
+    goLive: goLive,
     today: todayStr_(),
-    version: trim_(getSetting_('數量版本')),
+    version: version,
     items: items, locs: locs, cur: c
   };
 }
