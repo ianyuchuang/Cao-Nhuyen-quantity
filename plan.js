@@ -6,16 +6,17 @@
  * - 圖檔切成 PLANS.tile 像素的圖塊 plans/<圖>/<列>_<欄>.webp，只載入看得到的幾塊。
  */
 (function () {
-  var state = 'idle', waiters = [], whole = {};
+  var state = 'idle', waiters = [], whole = {}, failAt = 0;
   function load(cb) {
     if (window.PLANS) { cb(); return; }
     if (cb) waiters.push(cb);
-    if (state === 'loading' || state === 'error') return;
+    if (state === 'loading') return;
+    if (state === 'error') { var old = document.querySelector('script[data-plans]'); if (old) old.remove(); } // 上次失敗（例如地下室沒訊號）：再試一次
     state = 'loading';
     var s = document.createElement('script');
-    s.src = 'plans/index.js'; s.async = true;
-    s.onload = function () { state = 'done'; var w = waiters; waiters = []; w.forEach(function (f) { f(); }); };
-    s.onerror = function () { state = 'error'; waiters = []; };
+    s.src = 'plans/index.js'; s.async = true; s.setAttribute('data-plans', '1');
+    s.onload = function () { state = window.PLANS ? 'done' : 'error'; if (!window.PLANS) failAt = Date.now(); var w = waiters; waiters = []; w.forEach(function (f) { f(); }); };
+    s.onerror = function () { state = 'error'; failAt = Date.now(); var w = waiters; waiters = []; w.forEach(function (f) { f(); }); };
     document.head.appendChild(s);
   }
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -62,7 +63,8 @@
   /** 房間圖面 HTML；索引尚未載入時先回「載入中」，載入後呼叫 onReady（重新繪製） */
   function html(key, cat, fl, onReady) {
     if (!window.PLANS) {
-      if (state === 'error') return '<div class="plan"><p class="muted plan-msg">圖面載入失敗，請重新整理。</p></div>';
+      // 失敗後 10 秒內顯示訊息；之後再畫這個畫面（例如重新進房間）就重試
+      if (state === 'error' && Date.now() - failAt < 10000) return '<div class="plan"><p class="muted plan-msg">圖面載入失敗（可能沒有網路），稍後重新進入這個房間會再試。</p></div>';
       load(onReady);
       return '<div class="plan"><p class="muted plan-msg">圖面載入中…</p></div>';
     }
