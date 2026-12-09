@@ -37,6 +37,7 @@
   let CONFLICTS = [];       // {li, mine:{p|f,s}, server:[...], reason}
   let NET = 'on';           // on | off | busy | auth
   let CF = null;            // 覆蓋確認 {changes, label, level, diff, n}
+  let STALE = '';           // 非空＝目前顯示的是手機裡上次的資料（儲存時間），正在向伺服器更新
   const S = {
     tab: 'A', date: localToday(),
     a: { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} },
@@ -133,6 +134,18 @@
     if (r.dropped) { saveOutbox(); toast('手機裡有 ' + r.dropped + ' 批離線資料格式不正確，已略過', 6000); }
   }
   function saveOutbox() { try { localStorage.setItem(obKey(), JSON.stringify(OUTBOX)); } catch (e) { toast('裝置儲存空間不足，離線資料可能無法保留'); } }
+  // 上次讀到的資料（依帳號分開存在這支手機）：登入時先顯示，背景再向伺服器更新；登出時刪除
+  const snapKey = email => 'progress-snap:' + String(email || '').toLowerCase();
+  const tokenEmail = () => String(decodeJwt(AUTH.token || '').email || '').toLowerCase();
+  function loadSnap() {
+    if (DEMO) return null;
+    try { const j = JSON.parse(localStorage.getItem(snapKey(tokenEmail())) || 'null'); return j && j.user && j.items && j.locs ? j : null; } catch (e) { return null; }
+  }
+  function saveSnap(j) {
+    if (DEMO) return;
+    try { localStorage.setItem(snapKey(j.user.email), JSON.stringify(Object.assign({}, j, { savedAt: new Date().toLocaleString('zh-TW', { hour12: false }) }))); } catch (e) { /* 空間不足就不存 */ }
+  }
+  function dropSnap() { try { localStorage.removeItem(snapKey(tokenEmail())); if (ME) localStorage.removeItem(snapKey(ME.email)); } catch (e) { /* 忽略 */ } }
 
   let flushing = false;
   async function flush() {
@@ -227,7 +240,7 @@
       let ri = rmap[rkey];
       if (ri == null) {
         ri = rmap[rkey] = ROOMS.length;
-        ROOMS.push({ ri, ci: o.ci, fl, rid: R0.rid, nm: R0.nm, kind: R0.kind, door: R0.door, locs: [] });
+        ROOMS.push({ ri, ci: o.ci, fl, key: rkey, rid: R0.rid, nm: R0.nm, kind: R0.kind, door: R0.door, locs: [] });
         CATS[o.ci].rooms.push(ri);
       }
       const li = LOCS.length;
@@ -316,6 +329,7 @@
 
   async function commit(changes, meta, opt) {
     opt = opt || {};
+    if (STALE) { toast('資料更新中，請稍候幾秒再儲存（目前顯示的是上次的資料）'); return false; }
     if (!opt.force) changes = changes.filter(c => !isNoop(c));
     if (!changes.length) { toast('沒有需要儲存的變更'); return false; }
     if (GOLIVE && S.date < GOLIVE) { toast('施工日期不能早於上線日 ' + GOLIVE); return false; }
@@ -334,17 +348,21 @@
     return true;
   }
 
-  function submitMaterial(ii, qty, note) {
+  /** 進料：輸入「累計進料 %」（0～100，佔圖面合計），換算成與目前累計的數量差額送出；調低時自動帶備註（後端負數須備註） */
+  function submitMaterial(ii, pct, note) {
     const o = ITEMS[ii];
-    qty = Number(qty);
-    if (!isFinite(qty) || qty === 0) { toast('請填到貨數量'); return; }
+    if (STALE) { toast('資料更新中，請稍候幾秒再登記進料'); return; }
+    if (pct === '' || pct == null) { toast('請填累計進料 %'); return; }
+    pct = Number(pct);
+    if (!isFinite(pct) || pct < 0 || pct > 100) { toast('累計進料 % 要在 0～100 之間'); return; }
+    if (!(o.total > 0)) { toast('此代號沒有圖面數量，無法換算'); return; }
     if (S.date > TODAY) { toast('日期不能晚於今天'); return; }
     if (GOLIVE && S.date < GOLIVE) { toast('日期不能早於上線日 ' + GOLIVE); return; }
-    const maxQ = Math.max(1, Math.round(o.total * 2 * 10000) / 10000);
-    if (Math.abs(qty) > maxQ) { toast(`單筆進料數量不能超過 ${maxQ}（圖面合計的 2 倍）`); return; }
-    if (qty < 0 && !String(note || '').trim()) { toast('進料數量為負（退料或更正）時，請在備註寫原因'); return; }
-    if (o.mat + qty < -1e-9) { toast(`登記後進料累計會小於 0（目前累計 ${fmt(o.mat)}）`); return; }
-    OUTBOX.push({ type: 'material', created: Date.now(), payload: { uuid: uuid(), lv: o.lv, date: S.date, qty, note: note || '' } });
+    const qty = Math.round((pct / 100 * o.total - o.mat) * 10000) / 10000;
+    if (Math.abs(qty) < 0.00005) { toast(`進料已是 ${fp(matRatio(ii) * 100)}，不用登記`); return; }
+    const now = fp(matRatio(ii) * 100);
+    if (!note) note = qty < 0 ? `調低累計進料 ${now} → ${fp(pct)}` : `累計進料 ${now} → ${fp(pct)}`;
+    OUTBOX.push({ type: 'material', created: Date.now(), payload: { uuid: uuid(), lv: o.lv, date: S.date, qty, note } });
     o.mat += qty; saveOutbox(); render(); flush();
   }
 
@@ -398,7 +416,7 @@
       const g = sum(o.locs);
       return `<div class="mat"><div class="top"><span><span class="code">${esc(o.code)}</span><span class="muted" style="font-size:.78rem">${esc(o.short.slice(0, 24))}</span></span><span class="qty">圖面 ${fmt(o.total, o.unit)} ${esc(o.unit)}・完成 <b class="pct">${fp(g.p)}</b></span></div>
         <div class="row"><span><b>進料（佔 50%）</b> 累計 <b class="mono">${fmt(o.mat, o.unit)}</b>・進料比例 <b class="pct">${fp(matRatio(i) * 100)}</b>${o.matLast ? '・最後 ' + esc(o.matLast) : ''}</span><span style="flex:1"></span>
-        <input class="pin" type="number" inputmode="decimal" step="any" placeholder="今日到貨" id="mat-${i}" aria-label="${esc(o.code)} 進料數量"><button type="button" class="btn" data-mat="${i}">登記進料</button><button type="button" class="btn sm" data-mhist="${i}">紀錄</button></div>
+        <input class="pin" type="number" inputmode="decimal" step="any" min="0" max="100" placeholder="累計進料 %" id="mat-${i}" aria-label="${esc(o.code)} 累計進料百分比"><button type="button" class="btn" data-mat="${i}">登記進料</button><button type="button" class="btn sm" data-mhist="${i}">紀錄</button></div>
         ${cl != null ? `<div style="display:grid;gap:4px"><span style="font-size:.78rem">不分樓層（比例分配）${fmt(LOCS[cl].q, o.unit)} ${esc(o.unit)}・<b>施作完成 %</b>（佔 50%）${pendTag(cl)}</span>${chips(cl, val(cl), null, 'cl')}</div>` : ''}</div>`;
     }).join('');
   }
@@ -415,6 +433,7 @@
       }).join('；');
       h += `<div class="cf bad" role="alert"><span>${CONFLICTS.length} 筆在你送出前已被別人修改，未儲存。${ex}${CONFLICTS.length > 3 ? '…' : ''}</span><button type="button" class="btn" data-cfl="server">採用目前值</button><button type="button" class="btn pri" data-cfl="mine">以我的為準重送</button></div>`;
     }
+    if (STALE) h += `<div class="cf" role="status"><span>正在更新資料…目前顯示的是這支手機上次讀到的資料（${esc(STALE)}），更新完成前不能儲存。</span></div>`;
     if (GOLIVE && TODAY < GOLIVE) h += `<div class="cf"><span>尚未到上線日 ${esc(GOLIVE)}，目前不能登記。</span></div>`;
     return h;
   }
@@ -453,6 +472,8 @@
           : `<span><span class="code">${esc(o.code)}</span><span class="muted" style="font-size:.78rem">${esc(o.short.slice(0, 20))}</span>${pendTag(li)}</span><span class="area">${fmt(l.q, o.unit)} <small>${esc(o.unit)}</small></span>`;
         return `<div class="codeRow ${ch ? 'changed' : ''}"><div class="top">${head}</div>${l.tag ? toggles(li, dr) : chips(li, val(li), dr)}${last}</div>`;
       }).join('');
+      // 房間圖面（工項分層數量圖，裁到房間外側軸線；web/plan.js）
+      if (window.Plan) body += window.Plan.html(r.key, C.cat, r.fl, () => { if (S.tab === 'A' && S.a.view === 'loc' && S.a.ri === r.ri) render(); });
       const n = Object.keys(s.draft).filter(k => { const l = LOCS[k]; return JSON.stringify(s.draft[k]) !== JSON.stringify(l.tag ? tagVals(+k) : val(+k)); }).length;
       foot = `<div class="ft"><span class="sp">${n ? `${n} 筆未儲存` : '改過的會標黃，按儲存才送出'}</span>${n ? '<button type="button" class="btn" data-a="cancel">取消</button>' : ''}<button type="button" class="btn pri" data-a="save" ${n ? '' : 'disabled'}>儲存</button></div>`;
     }
@@ -495,7 +516,8 @@
   // ================= 版面 E：熱力圖總覽 =================
   function renderE() {
     const s = S.e, C = CATS[s.ci];
-    const fls = (C.hasCodeLevel ? [CODE_FL] : []).concat(C.floors);
+    // 樓層欄固定 B3F～屋突層（該層沒有項目也顯示），另有其他樓層（如筏基層）時依順序插入
+    const fls = (C.hasCodeLevel ? [CODE_FL] : []).concat([...new Set(FLOORS.slice(FLOORS.indexOf('B3F')).concat(C.floors))].sort((a, b) => flIdx(a) - flIdx(b)));
     const all = C.rooms.flatMap(r => ROOMS[r].locs);
     const g = sum(all);
     const rooms = C.rooms.map(r => ROOMS[r]).filter(r => r.fl !== CODE_FL);
@@ -598,6 +620,7 @@
   async function onClick(e) {
     const t = e.target.closest('button'); if (!t) return;
     const d = t.dataset;
+    if (d.planWhole != null) { window.Plan.toggle(d.planWhole); render(); return; }
     if (d.cf) { if (d.cf === 'ok' && CF) { const c = CF; CF = null; render(); commit(c.changes, { level: c.level, label: c.label }); } else { CF = null; render(); } return; }
     if (d.cfl) {
       const list = CONFLICTS; CONFLICTS = [];
@@ -680,21 +703,37 @@
     $('login').hidden = true; $('app').hidden = false;
     $('demoTag').hidden = !DEMO;
     document.querySelectorAll('[data-m^="demo"]').forEach(b => { b.hidden = !DEMO; });
-    $('stage').innerHTML = '<p class="empty">讀取資料中…</p>';
+    // 先用手機裡上次的資料畫面（伺服器讀取約需 10～20 秒），背景再更新
+    const snap = loadSnap();
+    if (snap) {
+      ME = snap.user; loadOutbox(); ingest(Object.assign({}, snap, { today: localToday() })); STALE = snap.savedAt || '上次';
+      ready();
+    } else {
+      STALE = '';
+      $('stage').innerHTML = '<p class="empty">讀取資料中…（第一次約需 10～20 秒，之後會先顯示上次的資料）</p>';
+    }
     try {
       const j = await api('bootstrap', {});
+      if (j.t) console.info('bootstrap 伺服器耗時（毫秒，累計）', j.t);
+      if (snap && (j.locs.length !== snap.locs.length || j.user.email !== snap.user.email)) { S.a = { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} }; CF = null; }
+      STALE = '';
       ME = j.user;
       loadOutbox();
       ingest(j);
+      saveSnap(j);
     } catch (e) {
-      if (e.code === 'forbidden') { showLogin(`${e.email || ''} 尚未核准：${e.message || '請管理者在試算表「人員」表勾選「核准」，勾選後重新整理此頁即可使用'}`, true); return; }
+      if (e.code === 'forbidden') { dropSnap(); STALE = ''; showLogin(`${e.email || ''} 尚未核准：${e.message || '請管理者在試算表「人員」表勾選「核准」，勾選後重新整理此頁即可使用'}`, true); return; }
       if (e.code === 'auth') { needLogin(e.message); afterLogin = start; return; }
       let pending = 0;
       try { pending = cleanOutbox(localStorage.getItem(obKey())).list.length; } catch (x) { /* 忽略 */ }
+      if (snap) { toast(`更新資料失敗：${e.message || e.code}。目前顯示上次的資料，請按右上「⋯」重新載入`, 8000); render(); return; }
       $('stage').innerHTML = `<p class="empty">讀取失敗：${esc(e.message || e.code)}。${pending ? `手機裡還有 ${pending} 批未送出的登記，連線後按重試會自動送出。` : ''}<button type="button" class="btn" id="retryBtn">重試</button></p>`;
       $('retryBtn').onclick = start;
       return;
     }
+    ready();
+  }
+  function ready() {
     $('who').textContent = ME.name + (ME.role === 'editor' ? '（編輯者）' : '');
     $('who').title = ME.email;
     document.querySelector('[data-m="recalc"]').hidden = ME.role !== 'editor';
@@ -709,12 +748,13 @@
     if (window.innerWidth >= 900 && !start.done) S.tab = 'E';
     start.done = true;
     render();
-    flush();
+    if (!STALE) flush();
   }
   async function reload() { CF = null; await start(); }
   function logout() {
     if (OUTBOX.length && !confirm(`還有 ${OUTBOX.length} 批登記沒送出，登出後會留在這支手機，下次用同一帳號登入時才會送出。確定登出？`)) return;
     try { sessionStorage.removeItem('idtoken'); sessionStorage.removeItem('demo'); } catch (e) { /* 忽略 */ }
+    dropSnap();
     if (!DEMO && window.google && google.accounts) google.accounts.id.disableAutoSelect();
     location.reload();
   }
