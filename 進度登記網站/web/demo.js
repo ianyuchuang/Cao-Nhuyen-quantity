@@ -162,10 +162,17 @@
     },
     material: function (req) {
       var dup = st.mats.some(function (m) { return m.uuid === req.uuid; });
-      if (!dup) st.mats.push({ lv: req.lv, date: req.date, qty: +req.qty, by: me.email, note: req.note || '', uuid: req.uuid });
+      var sumOf = function () { return st.mats.filter(function (x) { return x.lv === req.lv; }).reduce(function (a, x) { return a + x.qty; }, 0); };
+      var conflict = false, noop = false, qty = +req.qty;
+      if (!dup && req.target != null) { // 與伺服器相同：以目前累計換算，base 不同＝別人剛登記過
+        var before = sumOf();
+        if (Math.abs(before - req.base) > 0.001) conflict = true;
+        else { qty = Math.round((req.target - before) * 10000) / 10000; if (Math.abs(qty) < 0.0005) noop = true; }
+      }
+      if (!dup && !conflict && !noop) st.mats.push({ lv: req.lv, date: req.date, qty: qty, by: me.email, note: req.note || '', uuid: req.uuid });
       save();
       var m = st.mats.filter(function (x) { return x.lv === req.lv; });
-      return { ok: true, dup: dup, lv: req.lv, sum: m.reduce(function (a, x) { return a + x.qty; }, 0), last: m.reduce(function (a, x) { return x.date > a ? x.date : a; }, '') };
+      return { ok: true, dup: dup, conflict: conflict, noop: noop, lv: req.lv, sum: Math.round(sumOf() * 10000) / 10000, last: m.reduce(function (a, x) { return x.date > a ? x.date : a; }, '') };
     },
     history: function (req) {
       var ids = {};

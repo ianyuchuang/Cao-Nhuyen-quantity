@@ -34,10 +34,14 @@
   let CATS = [], ITEMS = [], LOCS = [], ROOMS = [], IDX = {}, LVIDX = {};
   let CUR = {};             // li → {p,f,s,d,by,pend}
   let OUTBOX = [];          // 待送批次
-  let CONFLICTS = [];       // {li, mine:{p|f,s}, server:[...], reason}
+  let CONFLICTS = [];       // {id(位置ID), mine:{p|f,s}, server:[...], reason, level, date(原批次施工日期)}
   let NET = 'on';           // on | off | busy | auth
   let CF = null;            // 覆蓋確認 {changes, label, level, diff, n}
   let STALE = '';           // 非空＝目前顯示的是手機裡上次的資料（儲存時間），正在向伺服器更新
+  let STALE_ERR = '';       // 快照畫面下更新失敗的原因（會自動再試）
+  let starting = false;     // start() 進行中
+  let DAY = localToday();   // 偵測頁面跨日
+  let DATE_TOUCHED = false; // 使用者手動改過施工日期
   const S = {
     tab: 'A', date: localToday(),
     a: { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} },
@@ -66,7 +70,7 @@
     gisReady = new Promise((res, rej) => {
       const s = document.createElement('script');
       s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
-      s.onload = () => res(); s.onerror = () => rej(new Error('無法載入 Google 登入元件，請確認網路'));
+      s.onload = () => res(); s.onerror = () => { s.remove(); gisReady = null; rej(new Error('無法載入 Google 登入元件，請確認網路（恢復連線後會自動再試）')); };
       document.head.appendChild(s);
     }).then(() => {
       google.accounts.id.initialize({
@@ -88,11 +92,23 @@
     loadGis().then(() => {
       google.accounts.id.renderButton($('gbtn'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'zh-TW', shape: 'rectangular' });
       google.accounts.id.prompt();
-    }).catch(e => { $('loginMsg').textContent = e.message; });
+    }).catch(e => {
+      $('loginMsg').textContent = e.message;
+      window.addEventListener('online', () => { if (!$('login').hidden) showLogin(msg, forbidden); }, { once: true });
+    });
   }
   function onCredential(cred) {
     setToken(cred);
     $('login').hidden = true; $('app').hidden = false;
+    // 重新登入時選了另一個帳號：不能用新帳號送出前一個帳號的離線資料（各帳號的資料分開存，前一個帳號登入時才送）
+    if (ME && !DEMO && tokenEmail() && tokenEmail() !== String(ME.email).toLowerCase()) {
+      const prev = ME.email;
+      afterLogin = null; ME = null; OUTBOX = []; CONFLICTS = []; RECENT.length = 0; CF = null; NET = 'on';
+      S.a = { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} }; S.e.open = null;
+      toast(`已改用 ${tokenEmail()} 登入；${prev} 未送出的資料保留在這支手機，用該帳號登入時才會送出`, 8000);
+      start();
+      return;
+    }
     if (afterLogin) { const f = afterLogin; afterLogin = null; f(); }
     else start();
   }
@@ -135,15 +151,19 @@
   }
   function saveOutbox() { try { localStorage.setItem(obKey(), JSON.stringify(OUTBOX)); } catch (e) { toast('裝置儲存空間不足，離線資料可能無法保留'); } }
   // 上次讀到的資料（依帳號分開存在這支手機）：登入時先顯示，背景再向伺服器更新；登出時刪除
+  const SNAP_SCHEMA = 1;    // bootstrap 回應格式改變時加 1，舊快照就不用
   const snapKey = email => 'progress-snap:' + String(email || '').toLowerCase();
   const tokenEmail = () => String(decodeJwt(AUTH.token || '').email || '').toLowerCase();
   function loadSnap() {
     if (DEMO) return null;
-    try { const j = JSON.parse(localStorage.getItem(snapKey(tokenEmail())) || 'null'); return j && j.user && j.items && j.locs ? j : null; } catch (e) { return null; }
+    try {
+      const j = JSON.parse(localStorage.getItem(snapKey(tokenEmail())) || 'null');
+      return j && j.schema === SNAP_SCHEMA && j.user && typeof j.user.email === 'string' && Array.isArray(j.items) && Array.isArray(j.locs) && j.cur && typeof j.cur === 'object' ? j : null;
+    } catch (e) { return null; }
   }
   function saveSnap(j) {
     if (DEMO) return;
-    try { localStorage.setItem(snapKey(j.user.email), JSON.stringify(Object.assign({}, j, { savedAt: new Date().toLocaleString('zh-TW', { hour12: false }) }))); } catch (e) { /* 空間不足就不存 */ }
+    try { localStorage.setItem(snapKey(j.user.email), JSON.stringify(Object.assign({}, j, { schema: SNAP_SCHEMA, savedAt: new Date().toLocaleString('zh-TW', { hour12: false }) }))); } catch (e) { /* 空間不足就不存 */ }
   }
   function dropSnap() { try { localStorage.removeItem(snapKey(tokenEmail())); if (ME) localStorage.removeItem(snapKey(ME.email)); } catch (e) { /* 忽略 */ } }
 
@@ -158,41 +178,76 @@
         try { res = await api(b.type, b.payload); }
         catch (e) {
           if (e.net) { NET = 'off'; break; }
+          // 登入過期但沒有網路：當離線處理（資料留在手機，不切到登入畫面擋住離線登記）
+          if (e.code === 'auth' && navigator.onLine === false) { NET = 'off'; break; }
           if (e.code === 'auth') { needLogin(); break; }
           if (e.code === 'busy') { NET = 'busy'; break; }
           if (e.code === 'config') { NET = 'busy'; toast((e.message || '系統設定有問題') + '（資料已保留在手機，修好後會自動重送）', 6000); break; }
+          // 權限被取消：資料保留，等管理者重新核准後再送
+          if (e.code === 'forbidden') { NET = 'forbidden'; forbiddenAt = Date.now(); toast('帳號目前未核准，登記資料保留在手機，核准後會自動送出', 8000); break; }
+          // 伺服器暫時錯誤：可能其實已寫入，保留重送（伺服器以 UUID 去重，不會重複）
+          if (e.code === 'server' || !e.code) { NET = 'busy'; toast('伺服器暫時錯誤，資料保留在手機，稍後自動重送', 6000); break; }
+          // 只有請求本身不合格（bad_request 等）才丟掉這批
           OUTBOX.shift(); saveOutbox(); revertBatch(b);
           toast('未儲存：' + (e.message || e.code), 6000);
           continue;
         }
         OUTBOX.shift(); saveOutbox(); NET = 'on';
         applyResult(b, res);
+        RECENT.push({ b, res, t: Date.now() }); if (RECENT.length > 50) RECENT.shift();
       }
     } finally { flushing = false; setNet(); render(); }
   }
-  setInterval(() => { if (OUTBOX.length && NET !== 'auth') flush(); }, 30000);
-  window.addEventListener('online', () => flush());
+  const RECENT = [];        // 最近送出成功的批次（重新載入時，讀取期間剛送出的要重新套用）
+  let forbiddenAt = 0;      // 送出時回「未核准」的時間：之後 5 分鐘內不再自動重送
+  const canFlush = () => NET !== 'auth' && !(NET === 'forbidden' && Date.now() - forbiddenAt < 300000) && $('login').hidden;
+  setInterval(() => {
+    if (OUTBOX.length && canFlush()) flush();
+    if (STALE && !starting && $('login').hidden && !DEMO) start();  // 上次更新失敗：自動再試
+    if (ME && localToday() !== DAY) dayChanged();
+  }, 30000);
+  window.addEventListener('online', () => { if (STALE && !starting && $('login').hidden) start(); else if (canFlush()) flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ME && localToday() !== DAY) dayChanged(); });
+  /** 頁面跨日：施工日期（沒有手動改過時）跟著換成今天，並重新讀取（今天的日期以伺服器為準） */
+  function dayChanged() {
+    DAY = localToday();
+    if (!DATE_TOUCHED) S.date = DAY;
+    toast('已經換日，施工日期改為 ' + S.date + '（請確認）', 6000);
+    if (!starting && $('login').hidden) start(); else render();
+  }
 
+  /** 進料批次套到畫面上的累計：新格式設成目標累計，舊格式（qty）加上差額 */
+  function applyMatBatch(b, sign) {
+    const ii = LVIDX[b.payload.lv]; if (ii == null) return;
+    if (b.payload.target != null) ITEMS[ii].mat = sign > 0 ? +b.payload.target : +b.payload.base;
+    else ITEMS[ii].mat += sign * +b.payload.qty;
+  }
   function revertBatch(b) {
-    if (b.type !== 'submit') { if (b.type === 'material') { const ii = LVIDX[b.payload.lv]; if (ii != null) ITEMS[ii].mat -= +b.payload.qty; } return; }
+    if (b.type !== 'submit') { if (b.type === 'material') applyMatBatch(b, -1); return; }
     (b.prev || []).forEach(([id, st]) => { const li = IDX[id]; if (li != null) { if (st) CUR[li] = st; else delete CUR[li]; } });
   }
   function serverToCur(arr) { return arr ? { p: Number(arr[0]) || 0, f: arr[1] === '' ? '' : Number(arr[1]), s: arr[2] === '' ? '' : Number(arr[2]), d: arr[3] || '', by: arr[4] || '' } : null; }
-  function applyResult(b, res) {
+  /** quiet：重新套用（重新載入時剛好送出的批次），只改資料，不提示、不加衝突 */
+  function applyResult(b, res, quiet) {
     if (b.type === 'material') {
       const ii = LVIDX[res.lv]; if (ii != null) { ITEMS[ii].mat = +res.sum; ITEMS[ii].matLast = res.last; }
-      toast(res.dup ? '這筆進料先前已登記' : '進料已登記');
+      if (quiet) return;
+      const o = ii != null ? ITEMS[ii] : null, now = o ? fp(matRatio(ii) * 100) : '';
+      if (res.conflict) toast(`進料未登記：${o ? o.code + ' ' : ''}別人剛登記過進料，目前累計 ${now}，請確認後再填`, 8000);
+      else if (res.noop) toast(`進料已是 ${now}，不用登記`);
+      else toast(res.dup ? '這筆進料先前已登記' : '進料已登記');
       return;
     }
     Object.keys(res.cur || {}).forEach(id => { const li = IDX[id]; if (li != null) CUR[li] = serverToCur(res.cur[id]); });
+    if (quiet) return;
     const byUuid = {};
     b.payload.items.forEach(it => { byUuid[it.uuid] = it; });
     (res.conflicts || []).forEach(c => {
       const li = IDX[c.id]; if (li == null) return;
       const mine = byUuid[c.uuid];
       CUR[li] = serverToCur(c.server);
-      CONFLICTS = CONFLICTS.filter(x => x.li !== li);
-      CONFLICTS.push({ li, mine: LOCS[li].tag ? { f: mine.f, s: mine.s } : { p: mine.p }, server: c.server, reason: mine.reason || b.payload.reason || '', level: b.payload.level });
+      CONFLICTS = CONFLICTS.filter(x => x.id !== c.id);
+      CONFLICTS.push({ id: c.id, mine: LOCS[li].tag ? { f: mine.f, s: mine.s } : { p: mine.p }, server: c.server, reason: mine.reason || b.payload.reason || '', level: b.payload.level, date: b.payload.date });
     });
     (res.rejected || []).forEach(r => {
       const li = IDX[r.id];
@@ -213,6 +268,7 @@
     let txt, cls;
     if (NET === 'off') { txt = '○ 離線' + (q ? '・' + q + ' 筆待送' : ''); cls = 'off'; }
     else if (NET === 'auth') { txt = '需重新登入' + (q ? '・' + q + ' 筆待送' : ''); cls = 'off'; }
+    else if (NET === 'forbidden') { txt = '帳號未核准' + (q ? '・' + q + ' 筆待送' : ''); cls = 'off'; }
     else if (NET === 'busy' || flushing) { txt = '● 傳送中' + (q ? '・' + q + ' 筆' : ''); cls = 'busy'; }
     else { txt = '● 已連線' + (q ? '・' + q + ' 筆待送' : ''); cls = 'on'; }
     n.textContent = txt; n.className = 'net ' + cls;
@@ -263,7 +319,7 @@
         const l = LOCS[li];
         CUR[li] = l.tag ? { p: tagP(l, it.f, it.s), f: it.f, s: it.s, d: b.payload.date, by: ME.name, pend: true } : { p: it.p, f: '', s: '', d: b.payload.date, by: ME.name, pend: true };
       });
-      else if (b.type === 'material') { const ii = LVIDX[b.payload.lv]; if (ii != null) ITEMS[ii].mat += +b.payload.qty; }
+      else if (b.type === 'material') applyMatBatch(b, 1);
     });
   }
 
@@ -323,7 +379,8 @@
   function askBulk(locs, v, label, level) {
     const changes = locs.map(li => changeFor(li, v));
     const diff = locs.filter(l => val(l) > 0 && Math.abs(val(l) - clamp(v)) > 0.001).length;
-    if (diff) { CF = { changes, label, level, v: clamp(v), diff, n: locs.length }; render(); return; }
+    // 有不同的既有值、或整層一次改 10 筆以上：先確認（避免手機誤觸一次送出整層）
+    if (diff || (level === '樓層' && locs.length >= 10)) { CF = { changes, label, level, v: clamp(v), diff, n: locs.length }; render(); return; }
     commit(changes, { level, label });
   }
 
@@ -332,23 +389,28 @@
     if (STALE) { toast('資料更新中，請稍候幾秒再儲存（目前顯示的是上次的資料）'); return false; }
     if (!opt.force) changes = changes.filter(c => !isNoop(c));
     if (!changes.length) { toast('沒有需要儲存的變更'); return false; }
-    if (GOLIVE && S.date < GOLIVE) { toast('施工日期不能早於上線日 ' + GOLIVE); return false; }
-    if (S.date > TODAY) { toast('施工日期不能晚於今天'); return false; }
+    const date = opt.date || S.date;
+    if (GOLIVE && date < GOLIVE) { toast('施工日期不能早於上線日 ' + GOLIVE); return false; }
+    if (date > TODAY) { toast('施工日期不能晚於今天'); return false; }
     const reason = opt.reason || '';
-    const b = { type: 'submit', created: Date.now(), prev: [], payload: { date: S.date, level: meta.level || '代號', label: meta.label || '', reason, force: !!opt.force, items: [] } };
+    const b = { type: 'submit', created: Date.now(), prev: [], payload: { date, level: meta.level || '代號', label: meta.label || '', reason, force: !!opt.force, items: [] } };
     changes.forEach(c => {
       const l = LOCS[c.li];
       const t = tagVals(c.li);
       b.prev.push([l.id, CUR[c.li] ? Object.assign({}, CUR[c.li]) : null]);
       b.payload.items.push(Object.assign({ uuid: uuid(), id: l.id }, l.tag ? { f: c.f, s: c.s, old: { f: t[0], s: t[1] } } : { p: c.p, old: { p: val(c.li) } }));
-      CUR[c.li] = { p: newP(c), f: l.tag ? c.f : '', s: l.tag ? c.s : '', d: S.date, by: ME.name, pend: true };
+      CUR[c.li] = { p: newP(c), f: l.tag ? c.f : '', s: l.tag ? c.s : '', d: date, by: ME.name, pend: true };
     });
     OUTBOX.push(b); saveOutbox();
     render(); flush();
     return true;
   }
 
-  /** 進料：輸入「累計進料 %」（0～100，佔圖面合計），換算成與目前累計的數量差額送出；調低時自動帶備註（後端負數須備註） */
+  /**
+   * 進料：輸入「累計進料 %」（0～100，佔圖面合計），送出「目標累計數量 target」與「手機看到的目前累計 base」，
+   * 由伺服器在鎖內換算差額；伺服器的累計與 base 不同（別人剛登記過）就不寫入、回最新值請使用者重新確認。調低時自動帶備註。
+   */
+  const r4 = x => Math.round(x * 10000) / 10000;
   function submitMaterial(ii, pct, note) {
     const o = ITEMS[ii];
     if (STALE) { toast('資料更新中，請稍候幾秒再登記進料'); return; }
@@ -358,12 +420,12 @@
     if (!(o.total > 0)) { toast('此代號沒有圖面數量，無法換算'); return; }
     if (S.date > TODAY) { toast('日期不能晚於今天'); return; }
     if (GOLIVE && S.date < GOLIVE) { toast('日期不能早於上線日 ' + GOLIVE); return; }
-    const qty = Math.round((pct / 100 * o.total - o.mat) * 10000) / 10000;
-    if (Math.abs(qty) < 0.00005) { toast(`進料已是 ${fp(matRatio(ii) * 100)}，不用登記`); return; }
+    const target = r4(pct / 100 * o.total), base = r4(o.mat);
+    if (Math.abs(target - base) < 0.0005) { toast(`進料已是 ${fp(matRatio(ii) * 100)}，不用登記`); return; }
     const now = fp(matRatio(ii) * 100);
-    if (!note) note = qty < 0 ? `調低累計進料 ${now} → ${fp(pct)}` : `累計進料 ${now} → ${fp(pct)}`;
-    OUTBOX.push({ type: 'material', created: Date.now(), payload: { uuid: uuid(), lv: o.lv, date: S.date, qty, note } });
-    o.mat += qty; saveOutbox(); render(); flush();
+    if (!note) note = target < base ? `調低累計進料 ${now} → ${fp(pct)}` : `累計進料 ${now} → ${fp(pct)}`;
+    OUTBOX.push({ type: 'material', created: Date.now(), payload: { uuid: uuid(), lv: o.lv, date: S.date, target, base, note } });
+    o.mat = target; saveOutbox(); render(); flush();
   }
 
   // ---------- 對話框 ----------
@@ -424,16 +486,18 @@
   // ================= 提示列 =================
   function bars() {
     let h = '';
-    if (CF) h += `<div class="cf" role="alert"><span>將「${esc(CF.label)}」共 ${CF.n} 筆設為 <b>${CF.v}%</b>，其中 ${CF.diff} 筆原本是其他值，會被覆蓋。</span><button type="button" class="btn" data-cf="no">取消</button><button type="button" class="btn pri" data-cf="ok">確定覆蓋</button></div>`;
+    if (CF) h += `<div class="cf" role="alert"><span>將「${esc(CF.label)}」共 ${CF.n} 筆設為 <b>${CF.v}%</b>${CF.diff ? `，其中 ${CF.diff} 筆原本是其他值，會被覆蓋` : ''}。</span><button type="button" class="btn" data-cf="no">取消</button><button type="button" class="btn pri" data-cf="ok">${CF.diff ? '確定覆蓋' : '確定'}</button></div>`;
     if (CONFLICTS.length) {
-      const ex = CONFLICTS.slice(0, 3).map(c => {
-        const l = LOCS[c.li], o = ITEMS[l.ii];
+      const ex = CONFLICTS.filter(c => IDX[c.id] != null).slice(0, 3).map(c => {
+        const l = LOCS[IDX[c.id]], o = ITEMS[l.ii];
         const mine = l.tag ? tagP(l, c.mine.f, c.mine.s) : c.mine.p;
         return `${esc(l.fl)} ${esc(l.tag ? l.rid : l.rid + ' ' + o.code)}：你 ${fp(mine)}／目前 ${fp(Number(c.server[0]))}（${esc(c.server[4] || '')}）`;
       }).join('；');
       h += `<div class="cf bad" role="alert"><span>${CONFLICTS.length} 筆在你送出前已被別人修改，未儲存。${ex}${CONFLICTS.length > 3 ? '…' : ''}</span><button type="button" class="btn" data-cfl="server">採用目前值</button><button type="button" class="btn pri" data-cfl="mine">以我的為準重送</button></div>`;
     }
-    if (STALE) h += `<div class="cf" role="status"><span>正在更新資料…目前顯示的是這支手機上次讀到的資料（${esc(STALE)}），更新完成前不能儲存。</span></div>`;
+    if (STALE) h += STALE_ERR
+      ? `<div class="cf bad" role="status"><span>更新資料失敗（${esc(STALE_ERR)}），目前顯示的是這支手機上次讀到的資料（${esc(STALE)}），更新完成前不能儲存；會自動再試。</span><button type="button" class="btn" data-retry="1">立即重試</button></div>`
+      : `<div class="cf" role="status"><span>正在更新資料…目前顯示的是這支手機上次讀到的資料（${esc(STALE)}），更新完成前不能儲存。</span></div>`;
     if (GOLIVE && TODAY < GOLIVE) h += `<div class="cf"><span>尚未到上線日 ${esc(GOLIVE)}，目前不能登記。</span></div>`;
     return h;
   }
@@ -569,11 +633,20 @@
     const keep = {};
     st.querySelectorAll('[data-keep]').forEach(n => { keep[n.dataset.keep] = [n.scrollTop, n.scrollLeft]; });
     const ae = document.activeElement, fid = ae && st.contains(ae) ? ae.id : null;
+    // 正在輸入的值（還沒觸發 change）：背景重繪（送出結果回來、圖面載入）後寫回，不會被清掉
+    const typing = fid && ae.tagName === 'INPUT' && ae.type !== 'checkbox' ? ae.value : null;
     const y = window.scrollY;
     st.innerHTML = { A: renderA, C: renderC, E: renderE }[S.tab]();
     st.querySelectorAll('[data-keep]').forEach(n => { const k = keep[n.dataset.keep]; if (k) { n.scrollTop = k[0]; n.scrollLeft = k[1]; } });
     window.scrollTo(0, y);
-    if (fid) { const n = $(fid); if (n) { n.focus({ preventScroll: true }); if (n.type === 'search') n.setSelectionRange(n.value.length, n.value.length); } }
+    if (fid) {
+      const n = $(fid);
+      if (n) {
+        if (typing != null && n.value !== typing) n.value = typing;
+        n.focus({ preventScroll: true });
+        if (n.type === 'search') n.setSelectionRange(n.value.length, n.value.length);
+      }
+    }
     [...$('tabs').children].forEach(b => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
     setNet();
   }
@@ -591,7 +664,7 @@
     $('workDate').addEventListener('change', e => {
       const v = e.target.value;
       if (!v || v > TODAY || (GOLIVE && v < GOLIVE)) { toast(GOLIVE ? `施工日期要在 ${GOLIVE} 到 ${TODAY} 之間` : '施工日期不能晚於今天'); e.target.value = S.date; return; }
-      S.date = v; render();
+      S.date = v; DATE_TOUCHED = true; render();
     });
     $('bars').addEventListener('click', onClick);
     stage().addEventListener('click', onClick);
@@ -620,14 +693,23 @@
   async function onClick(e) {
     const t = e.target.closest('button'); if (!t) return;
     const d = t.dataset;
+    if (d.retry) { if (!starting) start(); return; }
     if (d.planWhole != null) { window.Plan.toggle(d.planWhole); render(); return; }
     if (d.cf) { if (d.cf === 'ok' && CF) { const c = CF; CF = null; render(); commit(c.changes, { level: c.level, label: c.label }); } else { CF = null; render(); } return; }
     if (d.cfl) {
-      const list = CONFLICTS; CONFLICTS = [];
-      if (d.cfl === 'mine') {
-        const reason = list.map(c => c.reason).find(Boolean) || '';
-        await commit(list.map(c => Object.assign({ li: c.li }, c.mine)), { level: list[0].level, label: '衝突重送' }, { force: true, reason });
-      } else render();
+      if (d.cfl !== 'mine') { CONFLICTS = []; render(); return; }
+      if (STALE) { toast('資料更新中，請稍候幾秒再重送'); return; }
+      // 依原批次的施工日期（與填寫層級）分批重送；送不出去的留在清單上
+      const list = CONFLICTS.filter(c => IDX[c.id] != null); CONFLICTS = [];
+      const groups = {};
+      list.forEach(c => { const k = (c.date || S.date) + '|' + (c.level || '代號'); (groups[k] = groups[k] || []).push(c); });
+      for (const k of Object.keys(groups)) {
+        const g = groups[k], [date, level] = k.split('|');
+        const reason = g.map(c => c.reason).find(Boolean) || '';
+        const ok = await commit(g.map(c => Object.assign({ li: IDX[c.id] }, c.mine)), { level, label: '衝突重送' }, { force: true, reason, date });
+        if (!ok) CONFLICTS = CONFLICTS.concat(g);
+      }
+      render();
       return;
     }
     if (d.bulk) {
@@ -691,7 +773,9 @@
       if (S.tab === 'A' && S.a.view === 'loc') { S.a.draft[li] = draftFromV(li, t.value); render(); }
       else commit([changeFor(li, t.value)], { level: '代號', label: ITEMS[LOCS[li].ii].code + ' ' + LOCS[li].rid }).then(ok => { if (!ok) render(); });
     } else if (d.clin !== undefined) {
-      const li = +d.clin; commit([changeFor(li, t.value)], { level: '代號層', label: ITEMS[LOCS[li].ii].code + ' 不分樓層' }).then(ok => { if (!ok) render(); });
+      const li = +d.clin;
+      if (t.value === '') { t.value = r2(val(li)); return; }
+      commit([changeFor(li, t.value)], { level: '代號層', label: ITEMS[LOCS[li].ii].code + ' 不分樓層' }).then(ok => { if (!ok) render(); });
     } else if (d.tgc !== undefined) {
       const li = +d.tgc, k = +d.k; const t2 = tagVals(li).slice(); t2[k] = t.checked ? 100 : 0;
       commit([{ li, f: t2[0], s: t2[1] }], { level: '代號', label: LOCS[li].rid }).then(ok => { if (!ok) render(); });
@@ -699,34 +783,60 @@
   }
 
   // ================= 啟動 =================
+  const locSig = locs => locs.map(a => a[0]).join('|');
+  const resetViews = () => { S.a = { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} }; S.c.fl = null; S.e.open = null; CF = null; };
   async function start() {
+    if (starting) return;
+    starting = true;
+    try { await startInner(); } finally { starting = false; }
+  }
+  async function startInner() {
     $('login').hidden = true; $('app').hidden = false;
     $('demoTag').hidden = !DEMO;
     document.querySelectorAll('[data-m^="demo"]').forEach(b => { b.hidden = !DEMO; });
-    // 先用手機裡上次的資料畫面（伺服器讀取約需 10～20 秒），背景再更新
-    const snap = loadSnap();
-    if (snap) {
-      ME = snap.user; loadOutbox(); ingest(Object.assign({}, snap, { today: localToday() })); STALE = snap.savedAt || '上次';
-      ready();
+    // 已有畫面資料（重新載入、自動重試、換日）：沿用目前畫面，背景更新；
+    // 否則先用手機裡上次的資料畫面，背景再更新；快照壞掉就丟掉、照沒有快照處理
+    let snap = null, sig = '';
+    if (ME && LOCS.length) {
+      snap = true; sig = locSig(LOCS.map(l => [l.id]));
+      STALE = STALE || new Date().toLocaleString('zh-TW', { hour12: false }); STALE_ERR = ''; render();
     } else {
-      STALE = '';
+      const sn = loadSnap();
+      if (sn) {
+        try {
+          ME = sn.user; loadOutbox(); ingest(Object.assign({}, sn, { today: localToday() })); STALE = sn.savedAt || '上次'; STALE_ERR = '';
+          snap = true; sig = locSig(sn.locs);
+          ready();
+        } catch (e) {
+          console.warn('手機裡上次的資料無法使用，改為重新讀取', e);
+          dropSnap(); snap = null; sig = ''; STALE = ''; ME = null;
+        }
+      }
+    }
+    if (!snap) {
+      STALE = ''; STALE_ERR = '';
       $('stage').innerHTML = '<p class="empty">讀取資料中…（第一次約需 10～20 秒，之後會先顯示上次的資料）</p>';
     }
+    const t0 = Date.now();
     try {
       const j = await api('bootstrap', {});
       if (j.t) console.info('bootstrap 伺服器耗時（毫秒，累計）', j.t);
-      if (snap && (j.locs.length !== snap.locs.length || j.user.email !== snap.user.email)) { S.a = { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} }; CF = null; }
-      STALE = '';
+      // 位置清單或帳號變了：畫面狀態（以索引記的草稿、選到的房間、衝突清單）一律重設
+      if (sig && (locSig(j.locs) !== sig || !ME || j.user.email !== ME.email)) { resetViews(); CONFLICTS = []; }
+      STALE = ''; STALE_ERR = '';
+      if (NET === 'forbidden') NET = 'on';
       ME = j.user;
       loadOutbox();
       ingest(j);
+      // 讀取期間剛送出成功的批次：bootstrap 可能是送出前讀的，重新套用伺服器回傳的結果
+      RECENT.filter(x => x.t >= t0).forEach(x => applyResult(x.b, x.res, true));
       saveSnap(j);
     } catch (e) {
-      if (e.code === 'forbidden') { dropSnap(); STALE = ''; showLogin(`${e.email || ''} 尚未核准：${e.message || '請管理者在試算表「人員」表勾選「核准」，勾選後重新整理此頁即可使用'}`, true); return; }
-      if (e.code === 'auth') { needLogin(e.message); afterLogin = start; return; }
+      if (e.code === 'forbidden') { dropSnap(); STALE = ''; STALE_ERR = ''; showLogin(`${e.email || ''} 尚未核准：${e.message || '請管理者在試算表「人員」表勾選「核准」，勾選後重新整理此頁即可使用'}`, true); return; }
+      if (e.code === 'auth' && !(snap && navigator.onLine === false)) { needLogin(e.message); afterLogin = start; return; }
       let pending = 0;
       try { pending = cleanOutbox(localStorage.getItem(obKey())).list.length; } catch (x) { /* 忽略 */ }
-      if (snap) { toast(`更新資料失敗：${e.message || e.code}。目前顯示上次的資料，請按右上「⋯」重新載入`, 8000); render(); return; }
+      if (snap) { STALE_ERR = e.message || e.code || '無法連線'; render(); return; }
       $('stage').innerHTML = `<p class="empty">讀取失敗：${esc(e.message || e.code)}。${pending ? `手機裡還有 ${pending} 批未送出的登記，連線後按重試會自動送出。` : ''}<button type="button" class="btn" id="retryBtn">重試</button></p>`;
       $('retryBtn').onclick = start;
       return;
@@ -739,7 +849,7 @@
     document.querySelector('[data-m="recalc"]').hidden = ME.role !== 'editor';
     const wd = $('workDate');
     wd.max = TODAY; if (GOLIVE) wd.min = GOLIVE;
-    if (S.date > TODAY) S.date = TODAY;
+    if (!DATE_TOUCHED || S.date > TODAY) S.date = TODAY;
     if (GOLIVE && S.date < GOLIVE) S.date = TODAY;
     wd.value = S.date;
     if (S.a.ci != null && !CATS[S.a.ci]) S.a = { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} };

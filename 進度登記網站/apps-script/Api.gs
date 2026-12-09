@@ -78,14 +78,16 @@ function json_(o) {
  * cur:   { 位置ID: [完成%, 框, 扇, 最後施工日期, 最後登記人] }
  */
 function bootstrap_(user) {
+  var hit = [];
   var L = loadLocations_();
   tick_('locs');
-  var cur = loadCurrent_();
+  var c = bootPart_('cur', function () { return curMap_(loadCurrent_()); }, hit);
   tick_('cur');
-  var daily = dailySummary_();
+  var daily = bootPart_('daily', dailySummary_, hit);
   tick_('daily');
-  var mats = materialSummary_();
+  var mats = bootPart_('mats', materialSummary_, hit);
   tick_('mats');
+  TIMES_.hit = hit.join(',');
 
   var items = L.items.map(function (it) {
     var d = daily[it.lv] || {};
@@ -95,12 +97,6 @@ function bootstrap_(user) {
   var idx = {};
   L.items.forEach(function (it, i) { idx[it.lv] = i; });
   var locs = L.locs.map(function (l) { return [l.id, idx[l.lv], l.fl, l.rid, l.nm, l.kind, l.q, l.room]; });
-  var c = {};
-  Object.keys(cur.byId).forEach(function (id) {
-    var r = cur.byId[id];
-    if (r.p === '' && !r.d) return;
-    c[id] = [r.p === '' ? 0 : r.p, r.f, r.s, r.d, r.by];
-  });
   var goLive = goLive_(), version = trim_(getSetting_('數量版本'));
   tick_('total');
   console.log('bootstrap 耗時(ms，累計) ' + JSON.stringify(TIMES_));
@@ -150,7 +146,8 @@ function submit_(user, req) {
       var uuid = uuidOf_(it.uuid);
       var loc = typeof it.id === 'string' ? L.byId[it.id] : null;
       if (!uuid) { rejected.push({ uuid: trim_(it.uuid).slice(0, 64), id: String(it.id).slice(0, 200), why: 'UUID 格式錯誤' }); return; }
-      if (seen[uuid]) { dup.push(uuid); if (loc) touched[loc.id] = 1; return; }
+      // 重送（先前已寫入）：該層級照樣重算一次，補上次寫入後若重算失敗的每日數量
+      if (seen[uuid]) { dup.push(uuid); if (loc) { touched[loc.id] = 1; levels[loc.lv] = 1; } return; }
       if (!loc) { rejected.push({ uuid: uuid, id: String(it.id).slice(0, 200), why: '找不到這個位置（可能已改版）' }); return; }
       var c = cur.byId[loc.id] || { p: '', f: '', s: '', d: '', by: '' };
       var curP = c.p === '' ? 0 : Number(c.p);
@@ -190,8 +187,8 @@ function submit_(user, req) {
       logSh.getRange(logSh.getLastRow() + 1, 1, rows.length, LOG_WIDTH).setValues(protectRows_(rows));
       if (cur.dirty) writeCurrent_(cur, L);
       SpreadsheetApp.flush();
-      recalcLevels_(Object.keys(levels));
     }
+    if (Object.keys(levels).length) recalcLevels_(Object.keys(levels));
     var out = {};
     Object.keys(touched).forEach(function (id) { var c = cur.byId[id]; if (c) out[id] = curArr_(c); });
     return { ok: true, saved: saved, dup: dup, conflicts: conflicts, rejected: rejected, cur: out };
@@ -212,15 +209,26 @@ function curArr_(c) { return [c.p === '' ? 0 : c.p, c.f, c.s, c.d || '', c.by ||
  * - 每個帳號每分鐘最多 MAT_RATE_PER_MIN 筆（每筆都會在鎖內重算該代號）。
  */
 var MAT_RATE_PER_MIN = 10, MAT_MAX_RATIO = 2;
+/**
+ * 兩種送法：
+ * - target（目前網頁用）：目標累計數量＋base（手機送出時看到的累計）。伺服器在鎖內以「目前累計」換算差額；
+ *   目前累計與 base 不同（別人剛登記過）→ 不寫入，回 conflict＋最新累計，請使用者重新確認，避免重複加計。
+ *   目標與目前累計相同 → 不寫入（noop）。調低（差額為負）一樣要備註（網頁自動帶）。
+ * - qty（舊版網頁留在手機裡的離線資料）：直接加這個差額，規則照舊。
+ */
+var MAT_EPS = 0.001;
 function material_(user, req) {
   var date = dateStr_(req.date);
+  var byTarget = req.target != null && req.target !== '';
+  var target = Number(req.target), base = Number(req.base);
   var qty = Number(req.qty);
   if (!date) throw apiError_('bad_request', '日期格式錯誤');
   if (date > todayStr_()) throw apiError_('bad_request', '日期不能晚於今天');
   var goLive = goLive_();
   if (!goLive) throw apiError_('config', '管理者尚未在「設定」表填「上線日」（或格式錯誤），暫時不能登記');
   if (date < goLive) throw apiError_('bad_request', '日期不能早於上線日 ' + goLive);
-  if (!isFinite(qty) || qty === 0) throw apiError_('bad_request', '請填到貨數量');
+  if (byTarget) { if (!isFinite(target) || target < 0 || !isFinite(base)) throw apiError_('bad_request', '進料目標累計格式錯誤'); }
+  else if (!isFinite(qty) || qty === 0) throw apiError_('bad_request', '請填到貨數量');
   var uuid = uuidOf_(req.uuid);
   if (!uuid) throw apiError_('bad_request', 'UUID 格式錯誤');
   var L = loadLocations_();
@@ -229,24 +237,38 @@ function material_(user, req) {
   if (!it) throw apiError_('bad_request', '找不到層級 ' + lvIn.slice(0, 40));
   var total = L.locs.reduce(function (s, l) { return l.lv === it.lv ? s + l.q : s; }, 0);
   var maxQ = Math.max(1, round_(total * MAT_MAX_RATIO, 4));
-  if (Math.abs(qty) > maxQ) throw apiError_('bad_request', '單筆進料數量不能超過 ' + maxQ + '（圖面合計 ' + round_(total, 3) + ' 的 ' + MAT_MAX_RATIO + ' 倍）');
+  if (byTarget && target > maxQ) throw apiError_('bad_request', '進料目標累計不能超過 ' + maxQ + '（圖面合計 ' + round_(total, 3) + ' 的 ' + MAT_MAX_RATIO + ' 倍）');
+  if (!byTarget && Math.abs(qty) > maxQ) throw apiError_('bad_request', '單筆進料數量不能超過 ' + maxQ + '（圖面合計 ' + round_(total, 3) + ' 的 ' + MAT_MAX_RATIO + ' 倍）');
   var note = safeText_(req.note);
-  if (qty < 0 && !note) throw apiError_('bad_request', '進料數量為負（退料或更正）時，請在備註寫原因');
+  if (!byTarget && qty < 0 && !note) throw apiError_('bad_request', '進料數量為負（退料或更正）時，請在備註寫原因');
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw apiError_('busy', '目前登記的人較多，請稍後再試');
   try {
     rateLimitMat_(user.email); // 在鎖內計數：並行送出也不會超過上限
     var sh = sheet_(CFG.SH.MAT);
     var seen = uuidSet_(sh, MAT_COL.UUID);
+    var wrote = false, conflict = false, noop = false;
     if (!seen[uuid]) {
       var before = (materialSummary_()[it.lv] || { sum: 0 }).sum;
-      if (before + qty < -1e-9) throw apiError_('bad_request', '登記後進料累計會小於 0（目前累計 ' + round_(before, 3) + '）');
-      sh.getRange(sh.getLastRow() + 1, 1, 1, MAT_WIDTH).setValues(protectRows_([[it.lv, it.name, it.unit, date, round_(qty, 4), user.email, new Date(), uuid, note]]));
-      SpreadsheetApp.flush();
-      recalcLevels_([it.lv]); // 進料佔完成量 50%，到貨當天要計入每日數量
+      if (byTarget) {
+        if (Math.abs(before - base) > MAT_EPS) conflict = true;
+        else {
+          qty = round_(target - before, 4);
+          if (Math.abs(qty) < MAT_EPS / 2) noop = true;
+          else if (qty < 0 && !note) throw apiError_('bad_request', '調低進料累計時，請在備註寫原因');
+        }
+      } else if (before + qty < -1e-9) throw apiError_('bad_request', '登記後進料累計會小於 0（目前累計 ' + round_(before, 3) + '）');
+      if (!conflict && !noop) {
+        sh.getRange(sh.getLastRow() + 1, 1, 1, MAT_WIDTH).setValues(protectRows_([[it.lv, it.name, it.unit, date, round_(qty, 4), user.email, new Date(), uuid, note]]));
+        SpreadsheetApp.flush();
+        recalcLevels_([it.lv]); // 進料佔完成量 50%，到貨當天要計入每日數量
+        wrote = true;
+      }
     }
-    var m = materialSummary_()[it.lv] || { sum: 0, last: '' };
-    return { ok: true, dup: !!seen[uuid], lv: it.lv, sum: round_(m.sum, 3), last: m.last };
+    var all = materialSummary_();
+    if (wrote) bumpBoot_(['mats'], { mats: all }); // 剛讀的就是最新進料彙總，直接存成登入快取
+    var m = all[it.lv] || { sum: 0, last: '' };
+    return { ok: true, dup: !!seen[uuid], conflict: conflict, noop: noop, lv: it.lv, sum: round_(m.sum, 4), last: m.last, total: round_(total, 4) };
   } finally {
     lock.releaseLock();
   }

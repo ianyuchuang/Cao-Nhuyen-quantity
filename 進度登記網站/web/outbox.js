@@ -9,7 +9,10 @@ function validBatch(b) {
   if (!isPlainObj(b) || !isPlainObj(b.payload)) return false;
   const p = b.payload;
   if (b.type === 'material') {
-    return isStr(p.uuid, 64) && isStr(p.lv, 200) && isStr(p.date, 10) && typeof p.qty === 'number' && isFinite(p.qty) && (p.note == null || isStr(p.note, 1000));
+    const num = v => typeof v === 'number' && isFinite(v);
+    // 新格式：目標累計 target＋手機看到的累計 base；舊格式：差額 qty
+    const amt = p.target != null ? num(p.target) && p.target >= 0 && num(p.base) : num(p.qty);
+    return isStr(p.uuid, 64) && isStr(p.lv, 200) && isStr(p.date, 10) && amt && (p.note == null || isStr(p.note, 1000));
   }
   if (b.type === 'submit') {
     if (!Array.isArray(p.items) || !p.items.length || p.items.length > 3000) return false;

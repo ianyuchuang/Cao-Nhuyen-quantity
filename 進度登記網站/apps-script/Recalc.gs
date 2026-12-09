@@ -117,13 +117,14 @@ function recalcLevels_(levels) {
     var out = cols.map(function (D) {
       if (!D || D > today) return '';
       var c = cumAt(D);
-      var v = round_(c - prev, 3);
+      var v = round_(round_(c, 3) - round_(prev, 3), 3); // 先各自捨入再相減：逐日加總＝捨入後的累計，天數多也不會累積誤差
       prev = c;
       return v === 0 ? '' : v;
     });
     lay.sh.getRange(row, CFG.COL_FIRST_DATE + startIdx, 1, out.length).setValues([out]);
     done++;
   });
+  if (done) bumpBoot_(['daily']); // G 網站累計變了：登入快取的每日數量換世代
   return { levels: done, missing: missing };
 }
 
@@ -172,6 +173,7 @@ function autoMaterialFromOfficial_(main) {
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, MAT_WIDTH).setValues(protectRows_(rows));
     SpreadsheetApp.flush();
     recalcLevels_(added.map(function (a) { return a.lv; }));
+    bumpBoot_(['mats']);
   }
   console.log('自動補進料（正式版 ≥ ' + (CFG.AUTO_MAT_RATIO * 100) + '%）：' + (added.length ? JSON.stringify(added) : '沒有符合的層級'));
   return { added: added, skipped: '' };
@@ -327,6 +329,7 @@ function setOpening_(goLive) {
     openingWrites.forEach(function (w) { lay.sh.getRange(w[0], CFG.COL_OPENING).setValue(w[1]); });
     SpreadsheetApp.flush();
     recalcLevels_(L.items.map(function (it) { return it.lv; }));
+    bumpBoot_(); // 期初改了進料、目前進度與 J 欄：三份登入快取都換世代
     console.log(JSON.stringify(detail));
     return { levels: nLv, locs: rows.length, mats: matRows.length, over: over, missing: missing, detail: detail };
   } finally { lock.releaseLock(); }

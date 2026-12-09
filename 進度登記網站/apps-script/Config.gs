@@ -29,6 +29,8 @@ var CFG = {
   COL_OPENING: 10,       // 網站每日數量 J 期初（主表 J 是「已使用」）
   COL_FIRST_DATE: 11,    // K 起為日期欄
   LOC_TTL: 21600,        // 「位置」快取 6 小時（CacheService 上限）
+  BOOT_TTL: 600,         // 登入彙總（目前進度、每日數量、進料）快取保險期限 10 分鐘；寫入時另會立即換世代
+  SET_TTL: 600,          // 「設定」表快取 10 分鐘（編輯「設定」表時 onEdit 立即清除）
   ACL_TTL: 600,          // 編輯者／共用名單快取 10 分鐘
   PEOPLE_TTL: 30,        // 人員表快取 30 秒（編輯人員表時 onEdit 也會立即清掉）
   PENDING_FULL_TTL: 600, // 待核准名額已滿時，同一帳號 10 分鐘內直接回覆、不再搶鎖
@@ -160,16 +162,32 @@ function lastDataRow_(sh) { return Math.max(sh.getLastRow(), 1); }
 
 // ---------- 「設定」表 ----------
 var SETTINGS_MEMO_ = null;   // 同一次執行（一個請求）只讀一次「設定」表
+/**
+ * 「設定」表 { 項目: 值 }：同一請求記在 SETTINGS_MEMO_，跨請求快取 SET_TTL 秒（編輯「設定」表時 onEdit 清除）。
+ * 快取存 JSON，日期值先轉成 'yyyy-MM-dd' 文字（dateStr_ 讀得懂），否則會變成 ISO 時間字串。
+ */
 function settings_() {
   if (SETTINGS_MEMO_) return SETTINGS_MEMO_;
+  // 世代鍵：先取世代再讀表；讀表途中「設定」被編輯（onEdit 刪掉世代）時，舊值存在舊世代的鍵，不會被讀到
+  var c = null, key = '';
+  try {
+    c = CacheService.getScriptCache();
+    var g = c.get('gen_settings');
+    if (!g) { g = Utilities.getUuid(); c.put('gen_settings', g, 21600); }
+    key = 'settings_' + g;
+    var hit = c.get(key); if (hit) return (SETTINGS_MEMO_ = JSON.parse(hit));
+  } catch (e) { c = null; }
   var sh = sheet_(CFG.SH.SET);
   var v = sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 2).getValues();
   var out = {};
   for (var i = 1; i < v.length; i++) {
     var k = trim_(v[i][0]);
-    if (k) out[k] = v[i][1];
+    if (!k) continue;
+    var x = v[i][1];
+    out[k] = Object.prototype.toString.call(x) === '[object Date]' ? dateStr_(x) : x;
   }
   SETTINGS_MEMO_ = out;
+  try { if (c && key) c.put(key, JSON.stringify(out), CFG.SET_TTL); } catch (e) { /* 快取失敗不影響功能 */ }
   return out;
 }
 function getSetting_(key) { var s = settings_(); return s[key] == null ? '' : s[key]; }

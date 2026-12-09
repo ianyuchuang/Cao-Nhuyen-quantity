@@ -40,6 +40,9 @@ ob = cleanOutbox(JSON.stringify([goodSubmit, null, 5, { type: 'submit', payload:
   { type: 'material', payload: { uuid: 'c', lv: 'A.1', date: '2026-11-20', qty: '3' } },
   Object.assign({}, goodSubmit, { prev: [{ id: 'x' }] }), { type: 'evil', payload: {} }, goodMat]));
 ok(ob.list.length === 2 && ob.dropped === 6, '形狀不對的批次（null、數字、items 不是陣列、qty 是字串、prev 不是陣列對、未知類型）逐批丟掉，正常的保留');
+const tMat = p => ({ type: 'material', created: 3, payload: Object.assign({ uuid: 'd', lv: 'A.1', date: '2026-11-20', note: '' }, p) });
+ob = cleanOutbox(JSON.stringify([tMat({ target: 12.5, base: 3 }), tMat({ target: 0, base: 3 }), tMat({ target: -1, base: 0 }), tMat({ target: 5 }), tMat({ target: '5', base: 0 })]));
+ok(ob.list.length === 2 && ob.dropped === 3, '進料新格式（target＋base）保留；目標為負、缺 base、目標是字串的丟掉');
 
 // ---------- CSP 只允許連到本部署 ----------
 const fs = require('fs'), path = require('path');
@@ -49,6 +52,7 @@ const apiUrl = /API_URL:\s*'([^']+)'/.exec(cfgSrc)[1];
 const connect = /connect-src ([^;]+)/.exec(html)[1].split(/\s+/);
 const gs = connect.filter(x => x.startsWith('https://script.google.com'));
 ok(gs.length === 1 && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/$/.test(gs[0]) && apiUrl.startsWith(gs[0]), 'CSP connect-src 的 script.google.com 縮到 config.js 這個部署的路徑（換部署要一起改）');
-ok(/<script src="outbox\.js"><\/script>\s*<script src="app\.js">/.test(html), 'index.html 在 app.js 之前載入 outbox.js');
+const sIdx = f => html.indexOf('<script src="' + f + '"></script>');
+ok(sIdx('outbox.js') > 0 && sIdx('plan.js') > 0 && sIdx('outbox.js') < sIdx('app.js') && sIdx('plan.js') < sIdx('app.js'), 'index.html 在 app.js 之前載入 outbox.js、plan.js');
 
 console.log('\n全部通過');

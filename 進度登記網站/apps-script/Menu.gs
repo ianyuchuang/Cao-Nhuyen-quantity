@@ -12,17 +12,22 @@ function onOpen() {
     .addItem('移除每日同步觸發', 'removeTriggers')
     .addItem('清除權限快取', 'clearAclCache')
     .addItem('清除位置快取（改了「位置」後）', 'menuClearLocCache')
+    .addItem('清除登入快取（刪列、還原版本後）', 'menuClearBootCache')
     .addToUi();
 }
 
 /**
- * 簡單觸發：在試算表編輯「人員」或「設定」表時清除權限快取，核准（勾選）立即生效；編輯「位置」時清除位置快取。
- * 只在試算表介面手動編輯時觸發；用 API 或程式改寫不會觸發（最慢 PEOPLE_TTL 秒生效）。
+ * 簡單觸發：在試算表編輯「人員」或「設定」表時清除權限與設定快取，核准（勾選）立即生效；編輯「位置」時清除位置快取；
+ * 編輯「目前進度」「進料」「網站每日數量」「施工-實際進度」「分層進度」時，登入快取的對應彙總換世代。
+ * 只在試算表介面手動編輯時觸發；用 API 或程式改寫不會觸發（權限最慢 PEOPLE_TTL 秒、登入彙總最慢 BOOT_TTL 秒生效）。
  */
 function onEdit(e) {
   try {
     var name = e && e.range ? e.range.getSheet().getName() : '';
     if (name === CFG.SH.LOC) { clearLocCache_(); console.log('「位置」已編輯，清除位置快取'); return; }
+    var part = name === CFG.SH.CUR ? 'cur' : name === CFG.SH.MAT ? 'mats'
+      : (name === CFG.SH.DAILY || name === CFG.SH.MAIN || name === CFG.SH.LAYER) ? 'daily' : '';
+    if (part) { bumpBoot_([part]); console.log('「' + name + '」已編輯，登入快取（' + part + '）換世代'); return; }
     if (name !== CFG.SH.PEOPLE && name !== CFG.SH.SET) return;
     clearAclCache_();
     console.log('「' + name + '」已編輯，清除權限快取');
@@ -46,16 +51,37 @@ function menuClearLocCache() {
   toast_('已清除位置快取。');
 }
 
+function menuClearBootCache() {
+  bumpBoot_();
+  toast_('已清除登入快取（目前進度、每日數量、進料），下一個登入的人會重新讀表。');
+}
+
+/**
+ * 可安裝的「變更」觸發（installTriggers 安裝）：刪除／插入列、還原版本等結構變更不會觸發 onEdit，
+ * 一律讓登入快取與位置快取失效。
+ */
+function onSheetChange(e) {
+  try {
+    var t = e && e.changeType;
+    if (t === 'EDIT' || t === 'FORMAT') return; // 一般編輯由 onEdit 處理
+    bumpBoot_();
+    clearLocCache_();
+    console.log('試算表結構變更（' + t + '），清除登入與位置快取');
+  } catch (err) { console.error(err); }
+}
+
 /** 每天 02:00 從正式版同步（含正式版 ≥ 50% 自動補進料）；同步後全部重算 */
 function installTriggers() {
   removeTriggers(true);
   ScriptApp.newTrigger('nightlyJob').timeBased().everyDays(1).atHour(2).inTimezone(CFG.TZ).create();
-  alert_('已安裝：每天 02:00 從正式版同步主表並全部重算。');
+  ScriptApp.newTrigger('onSheetChange').forSpreadsheet(ss_()).onChange().create();
+  alert_('已安裝：每天 02:00 從正式版同步主表並全部重算；刪列等結構變更時清除快取。');
 }
 
 function removeTriggers(silent) {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'nightlyJob' || t.getHandlerFunction() === 'syncFromOfficial') ScriptApp.deleteTrigger(t);
+    var h = t.getHandlerFunction();
+    if (h === 'nightlyJob' || h === 'syncFromOfficial' || h === 'onSheetChange') ScriptApp.deleteTrigger(t);
   });
   if (silent !== true) alert_('已移除每日同步觸發。');
 }

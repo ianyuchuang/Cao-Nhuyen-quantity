@@ -41,6 +41,8 @@ function syncFromOfficial() {
     toast_('已從正式版同步主表' + (moved ? '，並重排「網站每日數量」' : '') + '。');
     return { ok: true, realigned: moved, autoMat: auto };
   } finally {
+    // 正式版使用數量（H 欄）與重排：登入快取的每日數量換世代（同步中途失敗也要換，避免留下讀到一半的表）
+    try { bumpBoot_(['daily']); } catch (e) { console.error(e); }
     lock.releaseLock();
   }
 }

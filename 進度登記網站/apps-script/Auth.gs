@@ -204,7 +204,7 @@ function clearAclCache() {
   toast_('已清除權限快取，新的名單立即生效。');
 }
 function clearAclCache_() {
-  CacheService.getScriptCache().removeAll(['acl', 'people']);
+  CacheService.getScriptCache().removeAll(['acl', 'people', 'gen_settings']);
 }
 
 /** 除錯用：在 Apps Script 編輯器執行，建立權限快取（模擬有人剛用過網站） */

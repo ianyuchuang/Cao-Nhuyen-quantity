@@ -561,5 +561,72 @@ const keysBefore = cache.size;
 for (let i = 0; i < 20; i++) call({ action: 'bootstrap', token: 'x.' + i + '.y' });
 ok(cache.size === keysBefore, '格式錯誤的憑證不寫任何快取（未登入者無法大量寫入快取）');
 
+// ---------- 登入彙總快取（目前進度／每日數量／進料） ----------
+cache.clear();
+const boot = () => call({ action: 'bootstrap', token: T.tokE });
+const b1 = boot();
+ok(b1.ok && b1.t.hit === '', '快取清空後第一次 bootstrap：三份都讀表');
+const b2 = boot();
+ok(b2.t.hit === 'cur,daily,mats' && JSON.stringify(b2.cur) === JSON.stringify(b1.cur) && JSON.stringify(b2.items) === JSON.stringify(b1.items), '第二次 bootstrap 三份都命中快取，內容與讀表相同');
+// 登記後：目前進度直接存成新快取（命中且是新值），每日數量換世代（重讀）
+const pBefore = b2.cur['A.1|1F|101'][0];
+const pNew = pBefore === 33 ? 34 : 33;
+ok(call({ action: 'submit', token: T.tokE, date: '2026-11-20', items: [{ uuid: 'CACHE-0000001', id: 'A.1|1F|101', p: pNew, old: { p: pBefore } }] }).saved.length === 1, '快取測試：登記一筆');
+const b3 = boot();
+ok(b3.cur['A.1|1F|101'][0] === pNew && /cur/.test(b3.t.hit) && !/daily/.test(b3.t.hit) && /mats/.test(b3.t.hit), '登記後 bootstrap：目前進度是新值（登記時直接寫入快取）、每日數量重讀、進料仍命中');
+const curFromSheet = ctx.curMap_(ctx.loadCurrent_());
+ok(JSON.stringify(b3.cur) === JSON.stringify(curFromSheet), '登記時寫入快取的目前進度與重讀「目前進度」表完全相同');
+// 進料後：進料直接存成新快取
+const matBefore = b3.items.find(x => x[0] === 'A.2')[9];
+ok(mcall({ uuid: 'CACHE-0000002', lv: 'A.2', qty: 0.5 }).ok, '快取測試：進料一筆');
+const b4 = boot();
+ok(Math.abs(b4.items.find(x => x[0] === 'A.2')[9] - (matBefore + 0.5)) < 1e-9 && /mats/.test(b4.t.hit), '進料後 bootstrap：進料累計是新值（命中新世代快取）');
+// 手動改「目前進度」：沒有 onEdit 時沿用快取；onEdit 後重讀
+const rowA = cur.d.findIndex(x => x[5] === 'A.1|1F|101');
+cur.d[rowA][6] = 0.77;
+ok(boot().cur['A.1|1F|101'][0] === pNew, '直接改表（沒有觸發 onEdit）→ 仍是快取值（最多 BOOT_TTL）');
+ctx.onEdit({ range: new Range(cur, rowA + 1, 7, 1, 1) });
+const b5 = boot();
+ok(b5.cur['A.1|1F|101'][0] === 77 && !/cur/.test(b5.t.hit), '在「目前進度」手動編輯 → onEdit 換世代，下一次 bootstrap 重讀');
+ctx.onEdit({ range: new Range(daily, 4, 8, 1, 1) });
+ok(!/daily/.test(boot().t.hit), '在「網站每日數量」手動編輯 → 每日數量換世代');
+ctx.onEdit({ range: new Range(mat, 2, 5, 1, 1) });
+ok(!/mats/.test(boot().t.hit), '在「進料」手動編輯 → 進料換世代');
+// 讀表途中有人寫入（換世代）：讀到的舊資料存在舊世代的鍵，不會被下一個人讀到
+let n = 0;
+ctx.bumpBoot_(['cur']);
+ctx.bootPart_('cur', () => { n++; ctx.bumpBoot_(['cur']); return { stale: true }; }, []);
+const after = ctx.bootPart_('cur', () => { n++; return { fresh: true }; }, []);
+ok(n === 2 && after.fresh, '讀表途中別人換了世代 → 舊資料不會被讀到，下一次重讀');
+// 「設定」快取：日期值轉成 yyyy-MM-dd，上線日仍讀得到
+const glRow2 = set.d.findIndex(x => x[0] === '上線日'); const glSave2 = set.d[glRow2][1];
+set.d[glRow2][1] = new RealDate('2026-11-10T00:00:00+08:00'); cache.clear(); ctx.SETTINGS_MEMO_ = null;
+ok(boot().goLive === '2026-11-10', '「設定」上線日是日期值：第一次讀表');
+const setKey = () => 'settings_' + cache.get('gen_settings');
+ok(boot().goLive === '2026-11-10' && cache.has(setKey()), '「設定」快取後上線日仍正確（日期轉成文字存）');
+const oldSetKey = setKey();
+ctx.onEdit({ range: new Range(set, glRow2 + 1, 2, 1, 1) });
+ok(!cache.has('gen_settings'), '編輯「設定」表 → onEdit 刪掉設定的世代');
+cache.set(oldSetKey, JSON.stringify({ '上線日': '2000-01-01' })); // 模擬讀表途中被編輯、舊值晚一步寫回舊世代的鍵
+ok(boot().goLive === '2026-11-10', '設定被編輯後，晚寫回舊世代的舊值不會被讀到');
+// 重送（UUID 已寫入）時該層級照樣重算
+daily.set(drow('A.1'), dcol('2026-11-20'), 999);
+call({ action: 'submit', token: T.tokE, date: '2026-11-20', items: [{ uuid: 'CACHE-0000001', id: 'A.1|1F|101', p: 1, old: { p: 0 } }] });
+ok(dval('A.1', '2026-11-20') !== 999, '重送已寫入的 UUID → 仍重算該層級（補上次重算失敗）');
+// 進料新格式：target＋base
+const a2 = () => boot().items.find(x => x[0] === 'A.2')[9];
+const m0 = a2();
+let mr = mcall({ uuid: 'MT-0000001', lv: 'A.2', target: m0 + 0.3, base: m0, note: '' });
+ok(mr.ok && !mr.conflict && Math.abs(mr.sum - (m0 + 0.3)) < 1e-9, '進料 target 模式：伺服器以目前累計換算差額寫入');
+mr = mcall({ uuid: 'MT-0000002', lv: 'A.2', target: m0 + 0.6, base: m0, note: '' });
+ok(mr.ok && mr.conflict && Math.abs(mr.sum - (m0 + 0.3)) < 1e-9, '進料 base 與伺服器不同（別人剛登記）→ conflict，不寫入');
+mr = mcall({ uuid: 'MT-0000003', lv: 'A.2', target: m0 + 0.3, base: m0 + 0.3 });
+ok(mr.ok && mr.noop, '進料目標與目前相同 → noop 不寫入');
+ok(mcall({ uuid: 'MT-0000004', lv: 'A.2', target: 0, base: m0 + 0.3 }).error === 'bad_request', '進料調低沒有備註 → 拒絕');
+mr = mcall({ uuid: 'MT-0000005', lv: 'A.2', target: 0, base: m0 + 0.3, note: '調低累計進料' });
+ok(mr.ok && mr.sum === 0, '進料調到 0（有備註）→ 累計剛好 0，不會因捨入被拒');
+ok(mcall({ uuid: 'MT-0000006', lv: 'A.2', target: 999, base: 0, note: 'x' }).error === 'bad_request', '進料目標超過圖面 2 倍 → 拒絕');
+set.d[glRow2][1] = glSave2; cache.clear();
+
 console.log('\n全部通過');
 
