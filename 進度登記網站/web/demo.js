@@ -150,7 +150,7 @@
           if (differ) { out.conflicts.push({ uuid: it.uuid, id: it.id, server: c }); return; }
         }
         var reason = it.reason || req.reason || '';
-        if (p < c[0] && !reason) { out.rejected.push({ uuid: it.uuid, id: it.id, why: '完成% 比上次低，需填原因' }); return; }
+        if (p < c[0] && p > 0 && !reason) { out.rejected.push({ uuid: it.uuid, id: it.id, why: '完成% 比上次低，需填原因' }); return; }
         st.logs.push({ id: it.id, lv: st.items[l[1]].lv, detail: tag ? tag[0][0] + ' ' + f + '%／' + tag[1][0] + ' ' + s + '%' : '', p: p, old: c[0], date: req.date,
           level: req.level || '代號', by: me.email, ts: new Date().toLocaleString('sv').slice(0, 16), uuid: it.uuid, reason: reason, note: it.note || '' });
         seen[it.uuid] = 1;
