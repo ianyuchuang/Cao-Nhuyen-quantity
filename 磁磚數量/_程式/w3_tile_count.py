@@ -128,33 +128,83 @@ for c, w in zip('ABCDEFGHIJKL', [7, 7, 8, 20, 9, 11, 8, 13, 44, 11, 14, 11]): D.
 D.freeze_panes = 'A2'
 S.freeze_panes = None
 
-# ---------- 垃圾儲藏室 ----------
+# ---------- 垃圾儲藏室（分兩色） ----------
 G = wb.create_sheet('垃圾儲藏室')
-G['A1'] = 'W3／W3a 磁磚 — 垃圾儲藏室統計'; G['A1'].font = Font(bold=True, size=14)
-G['A2'] = '由「明細」篩出空間名稱含「垃圾」的房間；磚尺寸與損耗率取「總表」參數。'
-hdr(G, 4, ['樓層', '房號', '空間名稱', '代號', '面積(m²)', '含損耗面積(m²)', '30×60 片數'])
+G['A1'] = 'W3／W3a 磁磚 — 垃圾儲藏室統計（牆面兩色）'; G['A1'].font = Font(bold=True, size=14)
+G['A2'] = ('依色彩計畫（地上層 P27 2F~11F 垃圾儲藏間、地下 P63 B107）：牆面 60*30 拋光石英磚-新睦豐，'
+           '1. SY3373（白）、2. Y36R1（灰）。房間尺寸取「明細」；磚尺寸與損耗率取「總表」參數。')
+G['A4'] = '色2 灰 Y36R1 排數（自地面起）'; G['B4'] = 4
+G['A5'] = '每排高度(m)'; G['B5'] = 0.3
+G['A6'] = '灰色高度合計(m)'; G['B6'] = '=B4*B5'
+G['C4'] = '← 依示意圖：自地面起 灰3排＋白1排＋灰1排，以上至天花板全白 → 灰共 4 排。排數可改，下方自動重算。'
+for r in (4, 5, 6):
+    G.cell(r, 1).border = B; G.cell(r, 2).border = B
+G['B4'].fill = TF; G['B5'].fill = TF
+NL = chr(10)
+hdr(G, 8, ['樓層', '房號', '空間名稱', '代號', '周長(m)', '貼磚高度(m)', '門寬(m)', '總面積(m²)',
+           f'色1 白 SY3373{NL}面積(m²)', f'色2 灰 Y36R1{NL}面積(m²)',
+           f'白 含損耗{NL}面積(m²)', f'白 SY3373{NL}片數', f'灰 含損耗{NL}面積(m²)', f'灰 Y36R1{NL}片數', '片數合計'])
+G.row_dimensions[8].height = 32
 gr = [i for i, x in enumerate(rows, 2) if '垃圾' in str(x[3])]
-for k, i in enumerate(gr, 5):
-    G.cell(k, 1, f'=明細!B{i}'); G.cell(k, 2, f'=明細!C{i}'); G.cell(k, 3, f'=明細!D{i}'); G.cell(k, 4, f'=明細!A{i}')
-    G.cell(k, 5, f'=明細!J{i}'); G.cell(k, 6, f'=E{k}*(1+總表!$B$8)'); G.cell(k, 7, f'=ROUNDUP(F{k}/總表!$B$7,0)')
-gt = 5 + len(gr)
+r1 = 9
+for k, i in enumerate(gr, r1):
+    for c, col in zip(range(1, 9), 'BCDAEFGJ'):
+        G.cell(k, c, f'=明細!{col}{i}')
+    G.cell(k, 10, f'=(E{k}-G{k})*$B$6')
+    G.cell(k, 9, f'=H{k}-J{k}')
+    G.cell(k, 11, f'=I{k}*(1+總表!$B$8)'); G.cell(k, 12, f'=ROUNDUP(K{k}/總表!$B$7,0)')
+    G.cell(k, 13, f'=J{k}*(1+總表!$B$8)'); G.cell(k, 14, f'=ROUNDUP(M{k}/總表!$B$7,0)')
+    G.cell(k, 15, f'=L{k}+N{k}')
+gt = r1 + len(gr)
 G.cell(gt, 1, '合計（一次進位）'); G.cell(gt, 3, f'{len(gr)} 間')
-G.cell(gt, 5, f'=SUM(E5:E{gt-1})'); G.cell(gt, 6, f'=E{gt}*(1+總表!$B$8)'); G.cell(gt, 7, f'=ROUNDUP(F{gt}/總表!$B$7,0)')
-G.cell(gt + 1, 1, '逐間片數加總'); G.cell(gt + 1, 7, f'=SUM(G5:G{gt-1})')
-for r in range(5, gt + 2):
-    for c in range(1, 8):
+for c in (5, 8, 9, 10): G.cell(gt, c, f'=SUM({L(c)}{r1}:{L(c)}{gt-1})')
+G.cell(gt, 11, f'=I{gt}*(1+總表!$B$8)'); G.cell(gt, 12, f'=ROUNDUP(K{gt}/總表!$B$7,0)')
+G.cell(gt, 13, f'=J{gt}*(1+總表!$B$8)'); G.cell(gt, 14, f'=ROUNDUP(M{gt}/總表!$B$7,0)')
+G.cell(gt, 15, f'=L{gt}+N{gt}')
+G.cell(gt + 1, 1, '逐間片數加總')
+for c in (12, 14, 15): G.cell(gt + 1, c, f'=SUM({L(c)}{r1}:{L(c)}{gt-1})')
+for r in range(r1, gt + 2):
+    for c in range(1, 16):
         G.cell(r, c).border = B
         if r >= gt: G.cell(r, c).font = bold; G.cell(r, c).fill = SF
-    for c in (5, 6): G.cell(r, c).number_format = '#,##0.00'
-    G.cell(r, 7).number_format = '#,##0'
-G.cell(gt + 3, 1, '說明').font = bold
-G.cell(gt + 4, 1, '1. 叫料以「合計（一次進位）」片數為準；逐間各自進位加總會略多，為進位差。')
-G.cell(gt + 5, 1, '2. B1F B107 為 W3a（內牆水泥砂漿打底），其餘各層垃圾儲藏間為 W3（輕隔間）。')
-for c, w in zip('ABCDEFG', [16, 8, 22, 7, 11, 15, 12]): G.column_dimensions[c].width = w
-G.freeze_panes = 'A5'
-print('垃圾儲藏室', [(rows[i - 2][1], rows[i - 2][2]) for i in gr])
-ga = sum(rows[i - 2][4] * rows[i - 2][5] - rows[i - 2][6] * 2.1 + (rows[i - 2][7] or 0) * 0.2 for i in gr)
-print('垃圾 面積', round(ga, 3), '含損耗', round(ga * 1.1, 3), '片數', math.ceil(round(ga * 1.1 / 0.18, 9)))
+    for c in (5, 8, 9, 10, 11, 13): G.cell(r, c).number_format = '#,##0.00'
+    for c in (12, 14, 15): G.cell(r, c).number_format = '#,##0'
+
+# 兩色彙總
+sr = gt + 3
+G.cell(sr, 1, '兩色彙總（叫料用）').font = bold
+hdr(G, sr + 1, ['色號', '顏色', '面積(m²)', '含損耗面積(m²)', '30×60 片數'])
+summ = [('1. SY3373', '白', f'=I{gt}', f'=K{gt}', f'=L{gt}'), ('2. Y36R1', '灰', f'=J{gt}', f'=M{gt}', f'=N{gt}'),
+        ('合計', '', f'=C{sr+2}+C{sr+3}', f'=D{sr+2}+D{sr+3}', f'=E{sr+2}+E{sr+3}')]
+for k, vals in enumerate(summ, sr + 2):
+    for c, v in enumerate(vals, 1):
+        x = G.cell(k, c, v); x.border = B
+        if c in (3, 4): x.number_format = '#,##0.00'
+        if c == 5: x.number_format = '#,##0'
+        if k == sr + 4: x.font = bold; x.fill = SF
+nr = sr + 6
+G.cell(nr, 1, '說明').font = bold
+for k, t in enumerate([
+    '1. 灰色面積 =（周長 − 門寬）× 灰色高度；白色面積 = 總面積 − 灰色面積。灰色在門高 2.1 m 以下，門洞整段扣灰；門洞其餘 0.9 m 扣白。',
+    '2. 排數依色彩計畫示意圖判讀（自地面起 灰3、白1、灰1，以上全白），示意圖未標尺寸，請以施工圖或現場放樣確認；排數改 B4 即可重算。',
+    '3. 每排以 30 cm 計（磚寬 30 cm 橫貼），未計灰縫。',
+    '4. 叫料以「合計（一次進位）」片數為準；逐間各自進位加總會略多，為進位差。',
+    '5. B1F B107 為 W3a（內牆水泥砂漿打底），2F～11F 各層垃圾儲藏間為 W3（輕隔間）；1F 無垃圾儲藏室。',
+], nr + 1):
+    G.cell(k, 1, t)
+for c, w in zip('ABCDEFGHIJKLMNO', [18, 8, 20, 7, 9, 10, 8, 11, 13, 13, 12, 11, 12, 11, 10]):
+    G.column_dimensions[c].width = w
+G.freeze_panes = 'A9'
+
+# 驗算
+gray_h = 4 * 0.3
+gw = gg = 0
+for i in gr:
+    cd, f, rm, nm, p_, h, d, ut = rows[i - 2]
+    tot_ = p_ * h - d * 2.1 + (ut or 0) * 0.2
+    g_ = (p_ - d) * gray_h; gg += g_; gw += tot_ - g_
+for nm, v in (('白', gw), ('灰', gg), ('合計', gw + gg)):
+    print('垃圾', nm, round(v, 3), '含損耗', round(v * 1.1, 3), '片數', math.ceil(round(v * 1.1 / 0.18, 9)))
 
 wb.calculation.fullCalcOnLoad = True
 wb.save(OUT)
