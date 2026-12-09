@@ -155,7 +155,6 @@ function submit_(user, req) {
         if (differ) { conflicts.push({ uuid: uuid, id: loc.id, server: curArr_(c) }); return; }
       }
       var reason = safeText_(it.reason) || batchReason;
-      if (p < curP && p > 0 && !reason) { rejected.push({ uuid: uuid, id: loc.id, why: '完成% 比上次低，需填原因' }); return; }
 
       rows.push([loc.lv, loc.name, loc.unit, loc.fl, loc.rid, loc.id, detail, toFrac_(p), c.p === '' ? '' : toFrac_(curP),
         round_(loc.q * p / 100, 4), date, level, user.email, now, uuid, reason,

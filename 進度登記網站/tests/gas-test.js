@@ -205,12 +205,10 @@ r = call({ action: 'submit', token: T.tokV, date: '2026-11-15', force: true, ite
 ok(r.saved.length === 1 && Math.abs(dval('A.1', '2026-11-15') - 3) < 1e-9, 'force 重送成功，11/15 = 60 × 50% × 10% = 3');
 
 r = call({ action: 'submit', token: T.tokV, date: '2026-11-16', items: [{ uuid: 'TEST-U4-0000', id: 'A.1|1F|101', p: 50, old: { p: 90 } }] });
-ok(r.rejected.length === 1, '調低沒填原因 → rejected');
-r = call({ action: 'submit', token: T.tokV, date: '2026-11-16', reason: '拆除重做', items: [{ uuid: 'TEST-U4-0000', id: 'A.1|1F|101', p: 50, old: { p: 90 } }] });
-ok(r.saved.length === 1 && Math.abs(dval('A.1', '2026-11-16') + 12) < 1e-9, '有原因可調低，11/16 = −12（負數照實）');
+ok(r.saved.length === 1 && r.rejected.length === 0 && Math.abs(dval('A.1', '2026-11-16') + 12) < 1e-9, '調低不需原因，11/16 = −12（負數照實）');
 r = call({ action: 'submit', token: T.tokV, date: '2026-11-16', items: [{ uuid: 'TEST-U4-0001', id: 'A.1|1F|101', p: 0, old: { p: 50 } }] });
-ok(r.saved.length === 1 && r.rejected.length === 0, '改為 0（填錯歸零）不需原因');
-r = call({ action: 'submit', token: T.tokV, date: '2026-11-16', reason: '測試還原', items: [{ uuid: 'TEST-U4-0002', id: 'A.1|1F|101', p: 50, old: { p: 0 } }] });
+ok(r.saved.length === 1 && r.rejected.length === 0, '改為 0 不需原因');
+r = call({ action: 'submit', token: T.tokV, date: '2026-11-16', items: [{ uuid: 'TEST-U4-0002', id: 'A.1|1F|101', p: 50, old: { p: 0 } }] });
 ok(r.saved.length === 1, '還原為 50 供後續測試');
 
 // 補登較早日期：不改目前進度，但改每日數量

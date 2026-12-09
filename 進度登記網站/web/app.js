@@ -320,12 +320,7 @@
     if (!changes.length) { toast('沒有需要儲存的變更'); return false; }
     if (GOLIVE && S.date < GOLIVE) { toast('施工日期不能早於上線日 ' + GOLIVE); return false; }
     if (S.date > TODAY) { toast('施工日期不能晚於今天'); return false; }
-    let reason = opt.reason || '';
-    const lowering = changes.filter(c => newP(c) > 0 && newP(c) < val(c.li) - 1e-9); // 改為 0（填錯歸零）不需原因
-    if (lowering.length && !reason) {
-      reason = await askReason(lowering.length, meta.label);
-      if (reason == null) return false;
-    }
+    const reason = opt.reason || '';
     const b = { type: 'submit', created: Date.now(), prev: [], payload: { date: S.date, level: meta.level || '代號', label: meta.label || '', reason, force: !!opt.force, items: [] } };
     changes.forEach(c => {
       const l = LOCS[c.li];
@@ -364,16 +359,6 @@
       d.showModal();
       if (onOpen) onOpen(f);
     });
-  }
-  async function askReason(n, label) {
-    const rv = await dialog(`<h3>完成% 比上次低</h3><p>${label ? esc(label) + '：' : ''}有 ${n} 筆會調低，請填原因（例如：拆除重做）。填錯要歸零可直接改為 0，不需原因。</p>
-      <textarea id="reasonTxt" rows="3" maxlength="200" required></textarea>
-      <div class="acts"><button class="btn" value="cancel" formnovalidate>取消</button><button class="btn pri" value="ok" id="reasonOk">確定</button></div>`,
-      f => { f.querySelector('#reasonTxt').focus(); });
-    if (rv !== 'ok') return null;
-    const t = $('reasonTxt').value.trim();
-    if (!t) { toast('沒有填原因，未儲存'); return null; }
-    return t;
   }
   async function showHistory(ids, lv, title) {
     dialog(`<h3>${esc(title)}・修改紀錄</h3><div class="list" id="histList"><p class="muted">讀取中…</p></div><div class="acts"><button class="btn" value="close">關閉</button></div>`);
