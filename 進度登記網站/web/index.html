@@ -33,6 +33,7 @@
       <button role="tab" data-tab="A" aria-selected="true">登記</button>
       <button role="tab" data-tab="C" aria-selected="false">整層矩陣</button>
       <button role="tab" data-tab="E" aria-selected="false">總覽</button>
+      <button role="tab" data-tab="D" aria-selected="false">缺失改善</button>
     </nav>
     <div class="meta">
       <label class="datef">施工日期 <input type="date" id="workDate"></label>
@@ -52,6 +53,7 @@
   </header>
   <div id="bars"></div>
   <main id="stage" role="tabpanel"></main>
+  <section id="improve" role="tabpanel" hidden></section>
 </div>
 
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
@@ -62,6 +64,7 @@
 <script src="rooms.js"></script>
 <script src="outbox.js"></script>
 <script src="plan.js"></script>
+<script src="improve.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

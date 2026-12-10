@@ -48,11 +48,16 @@ ok(ob.list.length === 2 && ob.dropped === 3, '進料新格式（target＋base）
 const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
 const cfgSrc = fs.readFileSync(path.join(__dirname, '../web/config.js'), 'utf8');
-const apiUrl = /API_URL:\s*'([^']+)'/.exec(cfgSrc)[1];
+const apiUrl = /\bAPI_URL:\s*'([^']+)'/.exec(cfgSrc)[1];
+// 2026-12-10 加「缺失改善」分頁：第二個部署（IMPROVE_API_URL，留空時不列）。仍要求每個都縮到部署路徑、不多不少。
+const impUrl = (/IMPROVE_API_URL:\s*'([^']*)'/.exec(cfgSrc) || [])[1] || '';
+const wantUrls = [apiUrl, impUrl].filter(Boolean);
 const connect = /connect-src ([^;]+)/.exec(html)[1].split(/\s+/);
 const gs = connect.filter(x => x.startsWith('https://script.google.com'));
-ok(gs.length === 1 && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/$/.test(gs[0]) && apiUrl.startsWith(gs[0]), 'CSP connect-src 的 script.google.com 縮到 config.js 這個部署的路徑（換部署要一起改）');
+ok(gs.length === wantUrls.length && gs.every(g => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/$/.test(g)) && wantUrls.every(u => gs.some(g => u.startsWith(g))),
+  'CSP connect-src 的 script.google.com 只列 config.js 的部署（API_URL、有填的 IMPROVE_API_URL），各縮到部署路徑（換部署要一起改）');
 const sIdx = f => html.indexOf('<script src="' + f + '"></script>');
 ok(sIdx('outbox.js') > 0 && sIdx('plan.js') > 0 && sIdx('outbox.js') < sIdx('app.js') && sIdx('plan.js') < sIdx('app.js'), 'index.html 在 app.js 之前載入 outbox.js、plan.js');
+ok(sIdx('improve.js') > 0 && sIdx('improve.js') < sIdx('app.js') && /data-tab="D"/.test(html) && /id="improve"/.test(html), 'index.html 有「缺失改善」分頁、#improve 面板，並在 app.js 之前載入 improve.js');
 
 console.log('\n全部通過');

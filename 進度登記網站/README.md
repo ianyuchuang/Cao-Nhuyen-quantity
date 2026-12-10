@@ -5,6 +5,7 @@
 - **網頁**：`web/`，純靜態，放 GitHub Pages（公開）。網頁裡**沒有任何數量、單價**，登入後才從試算表取資料。
 - **API**：`apps-script/`，綁定試算表「工項進度登記」的 Apps Script，部署成網頁應用程式。
 - **正式版「高軟每日施工內容(正式版)」**：同步、算期初、網頁 API 都只讀；唯一會寫入的是試算表選單「回填正式版」（`Writeback.gs`，手動、先預覽再寫入，2026-12-09 起）。
+- **缺失改善分頁**（2026-12-10 起）：上方分頁「缺失改善」＝`web/improve.js`，讀寫「高軟缺失列表」試算表的未結案專管缺失、上傳改善中／改善後照片（可框選）。後端是**另一支** Apps Script（綁定「高軟缺失列表」，網址填 `config.js` 的 `IMPROVE_API_URL`，CSP `connect-src` 要一起加），程式與部署步驟在 `D:\施工儀錶板\需求及資訊來源\缺失改善回報\`（含試算表 ID，不放進本公開 repo）。沿用本站登入：只有本試算表編輯者與「人員」表核准者能用；示範模式不提供。
 
 ```
 進度登記網站/
@@ -20,7 +21,8 @@
 ├─ tests/gas-test.js   Apps Script 本機單元測試（模擬試算表）
 └─ web/                放到 GitHub Pages 的網頁
     ├─ index.html  app.js  style.css
-    ├─ config.js      ← 部署後填 API 網址與 OAuth 用戶端 ID
+    ├─ config.js      ← 部署後填 API 網址與 OAuth 用戶端 ID（缺失改善另填 IMPROVE_API_URL）
+    ├─ improve.js     「缺失改善」分頁（照片框選）
     └─ demo.js        示範模式的假資料（不連線）
 ```
 
