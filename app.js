@@ -630,14 +630,16 @@
     if ($('app').hidden || !ME) return;
     $('bars').innerHTML = bars();
     const st = stage();
-    // 缺失改善分頁（web/improve.js）：畫在 #improve，不重畫（照片畫布與輸入中的內容要保留）
-    const imp = S.tab === 'D';
-    st.hidden = imp; $('improve').hidden = !imp;
-    if (imp) {
-      if (window.Improve) window.Improve.show({
-        apiUrl: CFG.IMPROVE_API_URL || '', demo: DEMO,
+    // 缺失改善（web/improve.js，#improve）與勸導單（web/ticket.js，#ticket）：各畫在自己的面板，
+    // 不重畫（照片畫布與輸入中的內容要保留）；兩者共用 IMPROVE_API_URL 那支 Apps Script。
+    const side = { D: ['improve', window.Improve, '缺失改善'], F: ['ticket', window.Ticket, '勸導單'] }[S.tab];
+    st.hidden = !!side;
+    $('improve').hidden = S.tab !== 'D'; $('ticket').hidden = S.tab !== 'F';
+    if (side) {
+      if (side[1]) side[1].show({
+        apiUrl: CFG.IMPROVE_API_URL || '', demo: DEMO, userName: (ME && ME.name) || '',
         getToken: () => (tokenValid() ? AUTH.token : ''),
-        needLogin: () => needLogin('登入已過期，請再登入一次（缺失改善輸入中的內容會保留）。')
+        needLogin: () => needLogin('登入已過期，請再登入一次（' + side[2] + '輸入中的內容會保留）。')
       });
       [...$('tabs').children].forEach(b => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
       setNet();
