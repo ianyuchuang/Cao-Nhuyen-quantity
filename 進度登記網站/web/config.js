@@ -6,5 +6,5 @@ window.APP_CONFIG = {
   CLIENT_ID: '902248037106-cjn6lprnhovn2lncu3j3e8orgu7d6k6p.apps.googleusercontent.com',
   // 「缺失改善」分頁的 Apps Script 網址（試算表「高軟缺失列表」綁定的專案「缺失改善回報」）。
   // 留空＝分頁顯示「尚未設定」。填了之後 index.html 的 CSP connect-src 要加上同一個部署路徑（tests/web-test.js 會檢查）。
-  IMPROVE_API_URL: ''
+  IMPROVE_API_URL: 'https://script.google.com/macros/s/AKfycbzlSw3MmARqP2_wfKJpOGWB3aU58KmKtf31Dkee12xFhGhte0YN3zhTbskEtW_0N723/exec'
 };
