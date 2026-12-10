@@ -13,6 +13,7 @@
   const PROJECT = '高雄軟體園區第二園區第一棟大樓興建統包工程';
   const TITLE = '安全衛生勸導罰款單';
   const SIDES = ['東側', '西側', '南側', '北側'];
+  const OTHER = '__other__';   // 廠商下拉「其他（手動輸入）」
   const MAX_PHOTOS = 2;
   const MAX_IMAGE_SIZE = 1600;
   const JPEG_QUALITY = 0.8;
@@ -92,8 +93,8 @@
         <form id="tk-form" novalidate>
           <div class="imp-grid">
             <label class="imp-f">發現日期<input id="tk-date" type="date" required></label>
-            <label class="imp-f">廠商<input id="tk-vendor" list="tk-vendors" maxlength="60" autocomplete="off" required></label>
-            <datalist id="tk-vendors"></datalist>
+            <label class="imp-f">廠商<select id="tk-vendor-sel"><option value="">讀取廠商清單中…</option><option value="${OTHER}">其他（手動輸入）</option></select></label>
+            <label class="imp-f" id="tk-vendor-wrap" hidden>其他廠商名稱<input id="tk-vendor" maxlength="60" autocomplete="off" placeholder="不在清單上的廠商"></label>
             <label class="imp-f imp-full">罰款項目<select id="tk-fine">${fineOptions()}</select></label>
             <p id="tk-fine-text" class="muted tk-fine-text imp-full" hidden></p>
             <label class="imp-f">罰款金額（元）<input id="tk-amount" type="number" min="0" step="1" inputmode="numeric" required></label>
@@ -144,6 +145,7 @@
 
     $('tk-date').value = isoToday();
     $('tk-fine').addEventListener('change', onFineChange);
+    $('tk-vendor-sel').addEventListener('change', onVendorChange);
     $('tk-form').addEventListener('submit', submit);
     $('tk-preview').addEventListener('click', preview);
     $('tk-reload').addEventListener('click', () => loadList(true));
@@ -207,7 +209,7 @@
     const f = fines().find(x => x.no === no);
     const side = (document.querySelector('input[name="tk-side"]:checked') || {}).value || '';
     return {
-      date: val('tk-date'), vendor: val('tk-vendor'), amount: val('tk-amount'),
+      date: val('tk-date'), vendor: vendorValue(), amount: val('tk-amount'),
       fineNo: f ? f.no : '', fineCat: f ? f.cat : '', title: val('tk-title'), detail: val('tk-detail'),
       issuer: val('tk-issuer'), fixDate: val('tk-fix') || '即日改善', side, floor: val('tk-floor'),
       docNo: val('tk-docno').toUpperCase()
@@ -217,7 +219,7 @@
   function checkForm(d) {
     if (!d.date) throw new Error('請選擇發現日期。');
     if (d.date > isoToday()) throw new Error('發現日期不能晚於今天。');
-    if (!d.vendor) throw new Error('請填寫廠商。');
+    if (!d.vendor) throw new Error(val('tk-vendor-sel') === OTHER ? '請填寫其他廠商名稱。' : '請選擇廠商（不在清單上請選「其他」）。');
     if (!val('tk-fine')) throw new Error('請選擇罰款項目（不在表上請選「其他」）。');
     if (d.amount === '' || !(Number(d.amount) >= 0)) throw new Error('請填寫罰款金額。');
     if (!d.title) throw new Error('請填寫缺失事項。');
@@ -341,9 +343,33 @@
     hint.textContent = next ? '　已自動帶下一號（已開單最大號＋1）' : '　第一張請手動填寫，之後會自動往下帶';
   }
 
-  function fillVendors() {
-    const vs = [...new Set(vendorList.concat(tickets.map(t => t.vendor)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
-    $('tk-vendors').innerHTML = vs.map(v => `<option value="${esc(v)}"></option>`).join('');
+  /** 廠商：下拉選的值；選「其他」時用手填欄位。 */
+  function vendorValue() {
+    const v = val('tk-vendor-sel');
+    return v === OTHER ? val('tk-vendor') : v;
+  }
+
+  function onVendorChange() {
+    const other = val('tk-vendor-sel') === OTHER;
+    $('tk-vendor-wrap').hidden = !other;
+    if (other) $('tk-vendor').focus();
+  }
+
+  /**
+   * 廠商下拉＝「安全衛生勸導單」data 分頁 A 欄（後端 vendors），最後一項「其他（手動輸入）」。
+   * keep：要保留的廠商；不在清單上就切到「其他」並填進手填欄位。
+   */
+  function fillVendors(keep) {
+    const sel = $('tk-vendor-sel');
+    if (keep === undefined) keep = vendorValue();
+    const vs = [...new Set(vendorList.filter(Boolean))];
+    sel.innerHTML = `<option value="">請選擇廠商（${vs.length} 家）</option>` +
+      vs.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('') +
+      `<option value="${OTHER}">其他（手動輸入）</option>`;
+    if (keep && vs.includes(keep)) { sel.value = keep; $('tk-vendor').value = ''; }
+    else if (keep) { sel.value = OTHER; $('tk-vendor').value = keep; }
+    else sel.value = '';
+    $('tk-vendor-wrap').hidden = sel.value !== OTHER;
   }
 
   function visible() {
@@ -415,7 +441,9 @@
         photoCache[t.no] = photos;
         tickets = [t].concat(tickets.filter(x => x.no !== t.no));
         selected.add(t.no);
-        fillMonths(); fillVendors(); renderList();
+        // 手填的新廠商：data 分頁公式下次讀取就會有，這裡先加進選單並選好（常連續開同一家）
+        if (t.vendor && !vendorList.includes(t.vendor)) vendorList = vendorList.concat(t.vendor).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+        fillMonths(); fillVendors(t.vendor); renderList();
       }
       // 保留日期、廠商、開單人員（常連續開同一家），其餘清空
       ['tk-title', 'tk-detail', 'tk-floor', 'tk-docno', 'tk-amount'].forEach(id => { $(id).value = ''; });
