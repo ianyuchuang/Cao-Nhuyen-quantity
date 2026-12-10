@@ -63,5 +63,18 @@ ok(sIdx('improve.js') > 0 && sIdx('improve.js') < sIdx('app.js') && /data-tab="D
 ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') && sIdx('ticket.js') < sIdx('app.js') &&
   /data-tab="F"/.test(html) && /id="ticket"/.test(html) && fs.existsSync(path.join(__dirname, '../web/ticket-logo.png')),
   'index.html 有「勸導單」分頁、#ticket 面板，依序載入 ticket-fines.js → ticket.js → app.js，且有 ticket-logo.png');
+// 2026-12-10 勸導單文件編號自動帶下一號（S-19 只有勸導單在用）
+{
+  const vm = require('vm');
+  const win = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/ticket.js'), 'utf8'), { window: win, document: {}, Intl, TextEncoder });
+  const next = win.Ticket._nextDocNo;
+  const t = (docNo, createdAt) => ({ docNo, createdAt, no: 'JHO' + createdAt });
+  ok(next([]) === '' && next([t('', '1')]) === '', '文件編號：還沒有任何編號時不自動帶（第一張手填）');
+  ok(next([t('S-19-0171', '1'), t('S-19-0172', '2'), t('', '3')]) === 'S-19-0173', '文件編號：同前綴最大號＋1，位數照舊');
+  ok(next([t('S-19-0172', '2'), t('S-19-0171', '1')]) === 'S-19-0173', '文件編號：補填舊單（較小號）不會讓下一號倒退');
+  ok(next([t('S-19-0999', '1')]) === 'S-19-1000', '文件編號：進位多一位');
+  ok(next([t('S-19-0180', '1'), t('S-20-0001', '2')]) === 'S-20-0002', '文件編號：換新前綴（最後開的那張）後從新前綴往下');
+}
 
 console.log('\n全部通過');

@@ -29,6 +29,7 @@
   let busy = false;          // 送出／輸出 PDF 中
   let tickets = [];
   let vendorList = [];      // 後端回傳：「安全衛生勸導單」data 分頁 A 欄的廠商清單
+  let autoDocNo = '';       // 文件編號欄目前自動帶入的值（使用者改過就不再覆蓋）
   const selected = new Set();
   const photoCache = {};     // 罰單編號 → [data URL]（剛開的單不用再下載）
   let formPhotos = [];       // 表單中的照片 data URL
@@ -105,7 +106,7 @@
               <label class="tk-floor">樓層<input id="tk-floor" maxlength="10" placeholder="例：8、B1"></label>
             </fieldset>
             <label class="imp-f imp-full">缺失概述<span id="tk-prefix" class="muted tk-prefix"></span><textarea id="tk-detail" maxlength="600" rows="3" required></textarea></label>
-            <label class="imp-f">文件編號（選填，印在右上角）<input id="tk-docno" maxlength="30" placeholder="例：S-19-0171" autocomplete="off"></label>
+            <label class="imp-f">文件編號（印在右上角；自動帶下一號，可改）<input id="tk-docno" maxlength="30" placeholder="例：S-19-0171" autocomplete="off"><span id="tk-docno-hint" class="muted tk-prefix"></span></label>
           </div>
           <input id="tk-camera" type="file" accept="image/*" capture="environment" hidden>
           <input id="tk-file" type="file" accept="image/*" multiple hidden>
@@ -291,6 +292,7 @@
         fillMonths();
         fillVendors();
         renderList();
+        suggestDocNo();
         $('tk-info').textContent = `共 ${tickets.length} 張・讀取時間 ${r.fetchedAt || ''}`;
       } catch (e) {
         $('tk-info').textContent = '讀取失敗：' + errMsg(e) + (loaded ? '（下方是上次讀到的資料）' : '');
@@ -307,6 +309,36 @@
     const months = [...new Set(tickets.map(t => String(t.date).split('/').slice(0, 2).join('/')).filter(Boolean))].sort().reverse();
     sel.innerHTML = '<option value="">全部月份</option>' + months.map(m => `<option value="${esc(m)}">${esc(m.replace('/', ' 年 '))} 月</option>`).join('');
     if (months.includes(keep)) sel.value = keep;
+  }
+
+  /**
+   * 文件編號下一號：取已開單中「最後開立且有文件編號」那張的前綴（例 S-19-），
+   * 同前綴最大號＋1，位數照舊（S-19-0172 → S-19-0173）。欄位空白或仍是上次自動帶的值才填，使用者改過就不動。
+   */
+  function nextDocNo(list) {
+    const rx = /^(.*?)(\d+)$/;
+    const withNo = list.filter(t => rx.test(t.docNo || ''));
+    if (!withNo.length) return '';
+    const latest = withNo.slice().sort((a, b) => (String(a.createdAt || a.no) < String(b.createdAt || b.no) ? 1 : -1))[0];
+    const prefix = rx.exec(latest.docNo)[1];
+    let max = -1, width = 0;
+    withNo.forEach(t => {
+      const m = rx.exec(t.docNo);
+      if (m[1] !== prefix) return;
+      if (+m[2] > max) max = +m[2];
+      width = Math.max(width, m[2].length);
+    });
+    return prefix + String(max + 1).padStart(width, '0');
+  }
+
+  function suggestDocNo() {
+    const input = $('tk-docno'), hint = $('tk-docno-hint');
+    if (!input) return;
+    const cur = String(input.value || '').trim().toUpperCase();
+    if (cur && cur !== autoDocNo) { hint.textContent = ''; return; }   // 使用者自己填的，不覆蓋
+    const next = nextDocNo(tickets);
+    input.value = next; autoDocNo = next;
+    hint.textContent = next ? '　已自動帶下一號（已開單最大號＋1）' : '　第一張請手動填寫，之後會自動往下帶';
   }
 
   function fillVendors() {
@@ -353,6 +385,7 @@
       const r = await call('ticketSetDocNo', { no, docNo });
       const t = tickets.find(x => x.no === no);
       if (t) t.docNo = r.docNo;
+      suggestDocNo();
       input.value = r.docNo;
       msg(`${no} 文件編號已${r.docNo ? '存為 ' + r.docNo : '清除'}。`, 'ok');
     } catch (e) {
@@ -386,6 +419,7 @@
       }
       // 保留日期、廠商、開單人員（常連續開同一家），其餘清空
       ['tk-title', 'tk-detail', 'tk-floor', 'tk-docno', 'tk-amount'].forEach(id => { $(id).value = ''; });
+      autoDocNo = ''; suggestDocNo();
       $('tk-fine').value = ''; onFineChange();
       document.querySelector('input[name="tk-side"][value=""]').checked = true;
       formPhotos = []; renderPhotos();
@@ -393,6 +427,7 @@
       msg(`已開立 ${t ? t.no : ''}，已在下方清單勾選，可直接按「合併輸出 PDF」。`, 'ok');
     } catch (err) {
       msg('開單失敗：' + errMsg(err) + (sent && err.ambiguous ? '（可能已開立，請先按「重新整理」確認，避免重複開單）' : ''), 'error');
+      if (/文件編號 .* 已經用在/.test(errMsg(err))) loadList();   // 別人剛用掉這一號：重讀清單，自動帶的號碼會往後跳
     } finally {
       setBusy(false);
     }
@@ -695,5 +730,5 @@
     return out;
   }
 
-  window.Ticket = { show, _buildPdf: buildPdf, _render: renderTicket };
+  window.Ticket = { show, _buildPdf: buildPdf, _render: renderTicket, _nextDocNo: nextDocNo };
 })();
