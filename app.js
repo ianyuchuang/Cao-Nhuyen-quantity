@@ -630,6 +630,19 @@
     if ($('app').hidden || !ME) return;
     $('bars').innerHTML = bars();
     const st = stage();
+    // 缺失改善分頁（web/improve.js）：畫在 #improve，不重畫（照片畫布與輸入中的內容要保留）
+    const imp = S.tab === 'D';
+    st.hidden = imp; $('improve').hidden = !imp;
+    if (imp) {
+      if (window.Improve) window.Improve.show({
+        apiUrl: CFG.IMPROVE_API_URL || '', demo: DEMO,
+        getToken: () => (tokenValid() ? AUTH.token : ''),
+        needLogin: () => needLogin('登入已過期，請再登入一次（缺失改善輸入中的內容會保留）。')
+      });
+      [...$('tabs').children].forEach(b => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
+      setNet();
+      return;
+    }
     const keep = {};
     st.querySelectorAll('[data-keep]').forEach(n => { keep[n.dataset.keep] = [n.scrollTop, n.scrollLeft]; });
     const ae = document.activeElement, fid = ae && st.contains(ae) ? ae.id : null;
