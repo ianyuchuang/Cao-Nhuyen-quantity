@@ -59,5 +59,9 @@ ok(gs.length === wantUrls.length && gs.every(g => /^https:\/\/script\.google\.co
 const sIdx = f => html.indexOf('<script src="' + f + '"></script>');
 ok(sIdx('outbox.js') > 0 && sIdx('plan.js') > 0 && sIdx('outbox.js') < sIdx('app.js') && sIdx('plan.js') < sIdx('app.js'), 'index.html 在 app.js 之前載入 outbox.js、plan.js');
 ok(sIdx('improve.js') > 0 && sIdx('improve.js') < sIdx('app.js') && /data-tab="D"/.test(html) && /id="improve"/.test(html), 'index.html 有「缺失改善」分頁、#improve 面板，並在 app.js 之前載入 improve.js');
+// 2026-12-10 加「勸導單」分頁：ticket-fines.js 要在 ticket.js 之前（ticket.js 建選單時讀 window.TICKET_FINES）
+ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') && sIdx('ticket.js') < sIdx('app.js') &&
+  /data-tab="F"/.test(html) && /id="ticket"/.test(html) && fs.existsSync(path.join(__dirname, '../web/ticket-logo.png')),
+  'index.html 有「勸導單」分頁、#ticket 面板，依序載入 ticket-fines.js → ticket.js → app.js，且有 ticket-logo.png');
 
 console.log('\n全部通過');
