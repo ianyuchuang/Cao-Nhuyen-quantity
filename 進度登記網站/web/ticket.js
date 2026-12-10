@@ -542,7 +542,7 @@
     const YEL = '#fff200', RED = '#e00000';
 
     // 頁首：logo、工程名稱、標題、右上角文件編號
-    if (logoImg) g.drawImage(logoImg, 17, 11, 16, 16 * logoImg.naturalHeight / logoImg.naturalWidth);
+    if (logoImg) g.drawImage(logoImg, 15, 12, 19, 19 * logoImg.naturalHeight / logoImg.naturalWidth);
     text(PROJECT, 105, 15.5, { size: 13, fam: KAI, bold: true, align: 'center' });
     text(TITLE, 105, 23.5, { size: 17, fam: KAI, bold: true, align: 'center' });
     if (t.docNo) text(t.docNo, 197, 7, { size: 12, align: 'right' });

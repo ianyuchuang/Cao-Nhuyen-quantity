@@ -26,7 +26,7 @@
     ├─ improve.js     「缺失改善」分頁（照片框選）
     ├─ ticket.js      「勸導單」分頁（開單、合併輸出 PDF）
     ├─ ticket-fines.js 違反安全衛生規定罰款項目（下拉選單資料）
-    ├─ ticket-logo.png 勸導單左上角公司 logo（由紙本掃描裁切，有原檔可替換）
+    ├─ ticket-logo.png 勸導單左上角公司 logo
     └─ demo.js        示範模式的假資料（不連線）
 ```
 
