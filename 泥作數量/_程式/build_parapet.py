@@ -1,14 +1,12 @@
-"""屋突層女兒牆打底：R1F、PRF 女兒牆內緣長度 × 0.45 m
+"""泥作－屋突層女兒牆打底：R1F、PRF 女兒牆內緣長度 × 0.45 m（標註圖＋parapet.json，計算表由 build_masonry.py 產出）
 用法：python -I build_parapet.py <XREF_平面 260825.dwg 轉出的 dxf>
 DWG 轉 DXF：工具\\LibreDWG-0.14-win64\\dwg2dxf.exe -y -o plan.dxf "ZZ - 參考資料\\XREF_平面 260825.dwg"
 """
-import math, os, sys
+import json, math, os, sys
 from PIL import Image, ImageDraw, ImageFont
 from ezdxf import recover, bbox
 from ezdxf import path as zpath
 from ezdxf.disassemble import recursive_decompose
-import openpyxl
-from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 
 sys.stdout.reconfigure(encoding='utf-8')
 OD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -143,54 +141,13 @@ def render(fk, D, rows):
     img.save(os.path.join(OD, '屋突層', f'{fk}_女兒牆打底.png'))
 
 
-def write_xlsx(rows):
-    wb = openpyxl.Workbook()
-    th = Side(style='thin', color='999999')
-    bd = Border(left=th, right=th, top=th, bottom=th)
-    hf = PatternFill('solid', fgColor='DDEBF7')
-    bold = Font(bold=True)
-
-    def table(ws, hdr, data, widths):
-        ws.append(hdr)
-        for c in ws[ws.max_row]:
-            c.font = bold; c.fill = hf; c.border = bd; c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        for r in data:
-            ws.append(r)
-            for c in ws[ws.max_row]:
-                c.border = bd
-        for i, w in enumerate(widths):
-            ws.column_dimensions[openpyxl.utils.get_column_letter(i + 1)].width = w
-
-    ws = wb.active; ws.title = '總表'
-    ws.append(['屋突層女兒牆打底數量（女兒牆內緣長度 × 打底高度 0.45 m）']); ws['A1'].font = Font(bold=True, size=13)
-    ws.append(['依據：XREF_平面 260825.dwg（建築平面 A2-18 屋突壹層、A2-19 屋頂頂層）；契約無此工項，僅供參考'])
-    ws.append([''])
-    start = 4  # 表頭列；資料由第 5 列起
-    data = []
-    for i, fk in enumerate(FLOORS):
-        r = start + 1 + i
-        data.append([fk, FLOORS[fk]['title'], f"=SUMIF(明細!A:A,A{r},明細!H:H)", H_PL, f'=ROUND(C{r}*D{r},2)'])
-    table(ws, ['樓層', '位置', '女兒牆內緣長度 (m)', '打底高度 (m)', '打底面積 (m²)'], data, [8, 34, 20, 14, 16])
-    r = start + 1 + len(FLOORS)
-    assert ws.max_row == r - 1
-    ws.append(['合計', '', f'=SUM(C{start + 1}:C{r - 1})', '', f'=SUM(E{start + 1}:E{r - 1})'])
-    for c in ws[r]:
-        c.font = bold; c.border = bd
-    for row in ws.iter_rows(min_row=start + 1, max_row=r):
-        for c in row[2:]:
-            c.number_format = '0.00'
-
-    ws2 = wb.create_sheet('明細')
-    data = []
-    for s in rows:
-        data.append([s['fl'], s['no'], s['run'], s['side'], round(s['a'][0], 1), round(s['a'][1], 1),
-                     f"{round(s['b'][0], 1)}, {round(s['b'][1], 1)}", s['L'], H_PL, None])
-    table(ws2, ['樓層', '段號', '線段', '位置', '起點 X (cm)', '起點 Y (cm)', '終點 X, Y (cm)', '長度 (m)', '打底高度 (m)', '打底面積 (m²)'],
-          data, [7, 9, 16, 12, 12, 12, 20, 10, 12, 14])
-    for i in range(2, ws2.max_row + 1):
-        ws2[f'J{i}'] = f'=ROUND(H{i}*I{i},2)'
-        ws2[f'H{i}'].number_format = '0.00'; ws2[f'J{i}'].number_format = '0.00'
-    wb.save(os.path.join(OD, '女兒牆打底_數量計算表.xlsx'))
+def write_json(rows):
+    """女兒牆逐段資料給 build_masonry.py 合併進泥作計算表"""
+    out = [dict(fl=r['fl'], no=r['no'], run=r['run'], side=r['side'], a=list(r['a']), b=list(r['b']), L=r['L'])
+           for r in rows]
+    json.dump({'h': H_PL, 'title': {k: v['title'] for k, v in FLOORS.items()}, 'rows': out},
+              open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'parapet.json'), 'w', encoding='utf-8'),
+              ensure_ascii=False, indent=1)
 
 
 if __name__ == '__main__':
@@ -198,7 +155,7 @@ if __name__ == '__main__':
     D = load(sys.argv[1])
     for fk in FLOORS:
         render(fk, D, rows)
-    write_xlsx(rows)
+    write_json(rows)
     for fk in FLOORS:
         t = sum(s['L'] for s in rows if s['fl'] == fk)
         print(fk, f'{t:.2f} m', f'{t * H_PL:.2f} m2')

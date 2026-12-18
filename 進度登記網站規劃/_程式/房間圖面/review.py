@@ -12,7 +12,7 @@ IDX = json.load(open(WORK + 'index.json', encoding='utf-8'))
 G = grids(); R = rooms()
 FONT = ImageFont.truetype('C:/Windows/Fonts/msjh.ttc', 22)
 FONT_S = ImageFont.truetype('C:/Windows/Fonts/msjh.ttc', 16)
-PREF = ['貼面磚', '天花板', '油漆', '防水', '隔音墊', '天然石材（地坪）', '塑木地板', '高架地板', '地坪（EPOXY／粉光）', '輕隔間', '門窗', '天然石材（立面）', '欄杆', '防水閘門']
+PREF = ['貼面磚', '天花板', '油漆', '防水', '隔音墊', '天然石材（地坪）', '塑木地板', '高架地板', '地坪（EPOXY）', '泥作', '輕隔間', '門窗', '天然石材（立面）', '欄杆', '防水閘門']
 _im = {}
 def img(p):
     if p not in _im:

@@ -34,7 +34,10 @@ for c in data:
     for it in c['items']:
         no = it['no']
         if no not in text:
-            raise SystemExit(f'CSV 找不到層級 {no}')
+            if not it.get('after') or it['after'] not in text:   # 無合約項次的自訂層級（例：泥作.女兒牆打底）要指定排在哪個層級之後
+                raise SystemExit(f'CSV 找不到層級 {no}')
+            order[no] = order[it['after']] + 0.5
+            text[no] = (it['name'], it['unit'])
         name, unit = text[no]
         items.append((order[no], no, name, unit, c['cat'], it['code']))
         prop = 0

@@ -2,6 +2,7 @@
 # 用法：python extract.py（在任何目錄執行皆可）
 import csv, json, math, os, re, sys
 import openpyxl
+from decimal import Decimal, ROUND_HALF_UP
 from openpyxl.utils import column_index_from_string as ci
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -219,8 +220,19 @@ for r in list(wb['房間明細'].iter_rows(values_only=True))[1:]:
             its[c]['rows'].append([r[0], str(r[2]), str(r[3] or ''), r[5]])
 for it in its.values():
     it['rows'] = merge(it['rows'])
-out.insert(1, {'cat': '地坪（EPOXY／粉光）', 'items': [its['F2'], its['F3'], its['F12']]})
+out.insert(1, {'cat': '地坪（EPOXY）', 'items': [its['F2'], its['F3']]})
 out[2]['items'].insert(0, its['F13'])  # 天然石材（地坪）
+
+# 泥作（2026-12-18 從「地坪（EPOXY／粉光）」拆出）：F12 1:3 水泥砂漿地坪＋屋突層女兒牆打底（泥作數量/_程式/parapet.json）
+# 女兒牆打底沒有合約項次：層級用自訂代碼 PARAPET_LV（正式版、網站每日數量都沒有這列，只在網站登記進度）
+PARAPET_LV = '泥作.女兒牆打底'
+pj = json.load(open('泥作數量/_程式/parapet.json', encoding='utf-8'))
+pp = {'no': PARAPET_LV, 'code': '女兒牆打底', 'name': '泥作，屋突層女兒牆內側1:3水泥砂漿打底（H=45cm，無合約項次）',
+      'unit': 'M2', 'steps': None, 'contract': None, 'used': None, 'after': its['F12']['no'], 'rows': []}
+for fk in ['R1F', 'PRF']:
+    L = sum(r['L'] for r in pj['rows'] if r['fl'] == fk)
+    pp['rows'].append(['屋突層', f'{fk}女兒牆', f'{"屋突壹層" if fk == "R1F" else "屋頂頂層"}女兒牆內側（長 {L:.2f} m × {pj["h"]} m）', float(Decimal(str(round(L * pj['h'], 6))).quantize(Decimal('0.01'), ROUND_HALF_UP))])  # 與計算表 ROUND 一致（79.875→79.88）
+out.insert(2, {'cat': '泥作', 'items': [its['F12'], pp]})
 
 for c in out:
     print(c['cat'], len(c['items']), sum(len(i['rows']) for i in c['items']), file=sys.stderr)
