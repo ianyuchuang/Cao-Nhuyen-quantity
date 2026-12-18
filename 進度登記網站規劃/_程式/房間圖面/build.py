@@ -30,6 +30,27 @@ d2p = lambda t, X, Y: (t['ax'] * X + t['bx'], t['ay'] * Y + t['by'])
 p2d = lambda t, x, y: ((x - t['bx']) / t['ax'], (y - t['by']) / t['ay'])
 
 # ---------- 1. 房間範圍（DWG cm）：在各「色塊」圖中，取房號點所在的色塊連通區 ----------
+def fill_labels(p):
+    """房間色塊連通區：依顏色分開連通，粗的深色外框是邊界；房內套色後變深色的細線、文字（≤2 像素）可穿過。
+    （舊做法把所有有色像素一起連通，同色相鄰房間、外框相碰的不同色房間都會併成一大塊）"""
+    a = np.asarray(Image.open(p).convert('RGB')).astype(np.int32)
+    mx, mn = a.max(2), a.min(2)
+    col = (mx - mn) > 45
+    m = col & (mn >= 100)                       # 淺色填色
+    dark = col & (mn < 100)                     # 深色（外框、套色後的線條文字）
+    thin = dark & ~ndi.binary_opening(dark, structure=np.ones((3, 3)))
+    key = (a[..., 0] << 16) | (a[..., 1] << 8) | a[..., 2]
+    cols, inv, n = np.unique(key[m], return_inverse=True, return_counts=True)
+    lab = np.zeros(m.shape, np.int32)
+    ys, xs = np.nonzero(m)
+    off = 0
+    for ci in np.nonzero(n >= 2000)[0]:   # 主要填色（反鋸齒的雜色略過）
+        mm = thin.copy(); sel = inv == ci; mm[ys[sel], xs[sel]] = True
+        l, k = ndi.label(mm)               # 4 連通：斜角不穿過外框
+        own = np.zeros(mm.shape, bool); own[ys[sel], xs[sel]] = True
+        lab[own] = l[own] + off; off += k  # 只標填色像素（細線屬於多色，不標）
+    return lab, ndi.find_objects(lab), np.bincount(lab.ravel())
+
 def fill_boxes():
     cand = collections.defaultdict(list)   # (fl, 房號) → [(x0,y0,x1,y1, m²)]
     for fl in FLOORS:
@@ -39,18 +60,15 @@ def fill_boxes():
             p = image_of(cat, fl)
             if not p or p not in CAL: continue
             t = CAL[p]
-            a = np.asarray(Image.open(p).convert('RGB')).astype(np.int16)
-            mx, mn = a.max(2), a.min(2)
-            m = ((mx - mn) > 45) & (mx > 80)
-            lab, n = ndi.label(m, structure=np.ones((3, 3)))
-            objs = ndi.find_objects(lab)
-            cnt = np.bincount(lab.ravel())
-            H, W = m.shape
+            lab, objs, cnt = fill_labels(p)
+            H, W = lab.shape
             for nm, (X, Y) in tags:
                 x, y = d2p(t, X, Y); x, y = int(round(x)), int(round(y))
                 if not (0 <= x < W and 0 <= y < H): continue
-                win = lab[max(0, y - 6):y + 7, max(0, x - 6):x + 7].ravel()
-                win = win[win > 0]
+                for r in (6, 15, 30):   # 房號點落在文字／線上時，逐步放大找最近的填色
+                    win = lab[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1].ravel()
+                    win = win[win > 0]
+                    if len(win): break
                 if not len(win): continue
                 k = np.bincount(win).argmax()
                 sl = objs[k - 1]
@@ -108,6 +126,20 @@ def tags_in(rid, names):
                 for v in range(int(ra.group(2)), int(rb.group(2)) + 1): add(ra.group(1) + str(v))
     return got
 
+OVR = {k: v for k, v in json.load(open(os.path.join(HERE, 'overrides.json'), encoding='utf-8')).items() if not k.startswith('_')} \
+    if os.path.exists(os.path.join(HERE, 'overrides.json')) else {}
+
+def grid_box(F, s):
+    """'X6~X7,Y5~Y6'（可加位移 cm：'X4-180~X9a,Y4+50~Y6'）→ DWG 範圍 (x0, y0, x1, y1)"""
+    gx = dict(G[F]['X']); gy = dict(G[F]['Y'])
+    def one(tok, g):
+        m = re.fullmatch(r'([XY]\d+a?)([+-]\d+)?', tok.strip())
+        if not m or m.group(1) not in g: raise ValueError(f'{F} 沒有軸線 {tok}')
+        return g[m.group(1)] + int(m.group(2) or 0)
+    sx, sy = s.split(',')
+    xs = [one(t, gx) for t in sx.split('~')]; ys = [one(t, gy) for t in sy.split('~')]
+    return (min(xs), min(ys), max(xs), max(ys))
+
 def main():
     import pickle
     cache = WORK + 'boxes.pkl'
@@ -125,7 +157,7 @@ def main():
     names = {fl: {n for n, _ in L} for fl, L in R.items()}
     need = collections.defaultdict(set)   # 圖 → 需要的圖塊
     imgs = {}                             # 圖 id → [寬, 高, 路徑]
-    rooms_out = {}; floors_out = {}; stat = collections.Counter(); miss = []
+    rooms_out = {}; floors_out = {}; meta = {}; stat = collections.Counter(); miss = []
 
     # 該層圖上實際有的軸線＝同層各圖偵測到的聯集（輕隔間圖由 DWG 繪製、沒有偵測，用聯集）
     seen = collections.defaultdict(lambda: (set(), set()))
@@ -143,8 +175,8 @@ def main():
             X0, X1 = GX[0][1] - 700, GX[-1][1] + 700; Y0, Y1 = GY[0][1] - 700, GY[-1][1] + 700
         else:
             X0, Y0, X1, Y1 = bb
-            X0 = max([v for _, v in GX if v <= X0 + 30], default=X0); X1 = min([v for _, v in GX if v >= X1 - 30], default=X1)
-            Y0 = max([v for _, v in GY if v <= Y0 + 30], default=Y0); Y1 = min([v for _, v in GY if v >= Y1 - 30], default=Y1)
+            X0 = max([v for _, v in GX if v <= X0 + 15], default=X0); X1 = min([v for _, v in GX if v >= X1 - 15], default=X1)
+            Y0 = max([v for _, v in GY if v <= Y0 + 15], default=Y0); Y1 = min([v for _, v in GY if v >= Y1 - 15], default=Y1)
             pad = 160
             X0 -= pad; X1 += pad; Y0 -= pad; Y1 += pad
             if X1 - X0 < 900: c = (X0 + X1) / 2; X0, X1 = c - 450, c + 450
@@ -179,7 +211,13 @@ def main():
         p = image_of(cat, F)
         if not p or p not in CAL: miss.append((key, '無圖或未校正')); continue
         bb = None
-        if tg:
+        if key in OVR:   # 人工覆寫（overrides.json）
+            o = OVR[key]
+            if o.get('floor'): F = o['floor']; p = image_of(cat, F)
+            if o.get('whole'):
+                rooms_out[key] = crop_px(p, F, None, whole=True); stat['覆寫整層'] += 1; continue
+            bb = grid_box(F, o['box']); stat['覆寫'] += 1
+        elif tg:
             bs = []
             for n in tg:
                 if (F, n) in box: bs.append(box[(F, n)]); stat['色塊範圍'] += 1
@@ -191,6 +229,7 @@ def main():
             lx = [gx[l] for l in re.findall(r'X\d+a?', w['nm']) if l in gx]; ly = [gy[l] for l in re.findall(r'Y\d+', w['nm']) if l in gy]
             if lx and ly:
                 bb = (min(lx) - (300 if len(lx) == 1 else 0), min(ly) - 300, max(lx) + (300 if len(lx) == 1 else 0), max(ly) + 300); stat['說明格線'] += 1
+        meta[key] = dict(F=F, tags=tg, bb=bb, nm=w['nm'], rid=w['rid'], ovr=key in OVR)
         if bb: rooms_out[key] = crop_px(p, F, bb)
         else:
             rooms_out[key] = crop_px(p, F, None, whole=True); stat['整層'] += 1; miss.append((key, '整層'))
@@ -203,6 +242,9 @@ def main():
         if p and p in CAL: floors_out[k] = crop_px(p, F, None, whole=True)
     print(stat); print('整層或缺圖', len(miss))
     for m in miss: print('  ', m)
+    if '--no-tiles' in sys.argv:   # 只算範圍（檢查用）：寫 _work/index.json，不動 web/plans
+        json.dump({'imgs': {k: v for k, v in imgs.items()}, 'rooms': rooms_out, 'floors': floors_out, 'meta': meta}, open(WORK + 'index.json', 'w', encoding='utf-8'), ensure_ascii=False)
+        return
     # ---------- 3. 圖塊 ----------
     if os.path.isdir(OUT): shutil.rmtree(OUT)
     os.makedirs(OUT)

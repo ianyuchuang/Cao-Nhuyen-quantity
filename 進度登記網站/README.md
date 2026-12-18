@@ -325,6 +325,8 @@ python -m http.server 8765 --directory web
 - 重跑：`工具/LibreDWG-0.14-win64/dwg2dxf.exe -y -o _work/plan.dxf "ZZ - 參考資料/XREF_平面 260825.dwg"` → 用 ezdxf 取房號（`Room  number`）與格線圖塊存 `_work/dwg2.pkl`、`grid2.pkl` → `python calib.py` → `python build.py`。
 - 校正：每張圖偵測格線圓圈，與 DWG 格線配對求「DWG cm → 像素」比例與位移（誤差 1～3 像素）；圓圈被裁掉的圖（門窗、防水閘門、石材牆面局部放大）以 SIFT 對到同層已校正的圖；輕隔間圖由 DWG 直接繪製，依 `render_floors.py` 參數換算。7F、8F、B1F、屋突層 DWG 缺格線圖塊，借用同型樓層位移；屋突貳層軸線為 X4～X8、Y4a／Y5／Y6。
 - 房間範圍：DWG 房號點落在各「色塊」圖（天花板、隔音墊、貼面磚、防水、油漆、石材、塑木、高架）的色塊連通區，取兩張圖以上相同的最小範圍；沒有色塊的房間用房號點 ±3.5 m；房間ID 有多間（`201,219a`、`204~206`、`207209`）取聯集；沒有房號的部位（比例分配、欄杆、無房號門窗）顯示整層。地坪（EPOXY／粉光）沒有專屬圖，借用貼面磚圖。
+- 2026-12-18 修正：色塊改「依顏色分開連通、粗深色外框當邊界、房內細線文字（≤2 像素）可穿過」（舊做法所有有色像素一起連通，同色相鄰房間會併成一大塊，例：3F 310/304、9F 904）；外框貼軸線容許 30→15 cm。仍算錯的（樓梯間、房號點在邊上、管道間等）寫在 `overrides.json`（659 筆，`box`＝軸線範圍如 `X4+250~X5-80,Y5~Y6`，`whole`＝整層），由 Sonnet 逐間看圖產生、報告在 `_work/ovr/grp*.md`。
+- 檢查：`python build.py --no-tiles`（只算範圍，寫 `_work/index.json`）→ `python review.py sheets <樓層> <資料夾>` 畫對照圖（橘框＝範圍、紅點＝房號點）；`python review.py one "<工項|樓層|房間>" "<範圍>" out.png` 預覽覆寫。
 - 產出 `web/plans/index.js`（約 350 KB，進房間時才載入）與 `web/plans/<圖>/<列>_<欄>.webp`（512 像素圖塊，只存用得到的，約 94 MB）；`web/plans/` 不進 main，只發布到 gh-pages。
 - 圖面數量有改（重新產生 `_實際數量.png`）就重跑 `calib.py`（或 `calib.py <檔名片段>` 只重算該圖）與 `build.py`，再發布 gh-pages。
 
