@@ -1,6 +1,6 @@
 """輕隔間 0A 版 DWG 各層平面依樣式上色 → 各層 PNG 與 A3 PDF
 用法：python -I render_floors.py <0A版 DWG 轉出的 dxf>
-DWG 轉 DXF：工具\\LibreDWG-0.14-win64\\dwg2dxf.exe -y -o lp.dxf <dwg>
+DWG 轉 DXF：T1 - 工具\\LibreDWG-0.14-win64\\dwg2dxf.exe -y -o lp.dxf <dwg>
 """
 import json, os, sys
 from PIL import Image, ImageDraw, ImageFont, ImageChops

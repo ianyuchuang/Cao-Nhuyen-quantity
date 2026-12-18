@@ -1,6 +1,6 @@
 """泥作－屋突層女兒牆打底：R1F、PRF 女兒牆內緣長度 × 0.45 m（標註圖＋parapet.json，計算表由 build_masonry.py 產出）
 用法：python -I build_parapet.py <XREF_平面 260825.dwg 轉出的 dxf>
-DWG 轉 DXF：工具\\LibreDWG-0.14-win64\\dwg2dxf.exe -y -o plan.dxf "ZZ - 參考資料\\XREF_平面 260825.dwg"
+DWG 轉 DXF：T1 - 工具\\LibreDWG-0.14-win64\\dwg2dxf.exe -y -o plan.dxf "ZZ - 參考資料\\XREF_平面 260825.dwg"
 """
 import json, math, os, sys
 from PIL import Image, ImageDraw, ImageFont
