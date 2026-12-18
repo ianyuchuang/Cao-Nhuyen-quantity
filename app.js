@@ -352,7 +352,7 @@
   const bar = p => p == null ? '' : `<div class="pbar ${p >= 99.5 ? 'done' : ''}"><i style="width:${Math.max(0, Math.min(100, p))}%"></i></div>`;
   const heat = p => p <= 0 ? 'var(--h0)' : p < 20 ? 'var(--h1)' : p < 45 ? 'var(--h2)' : p < 70 ? 'var(--h3)' : p < 99.5 ? 'var(--h4)' : 'var(--h5)';
   const heatInk = p => p >= 70 ? '#fff' : 'var(--ink)';
-  const kindTag = k => k === '房間' || k === '代號組' ? '' : `<span class="kind">${esc(k)}</span>`;
+  const kindTag = k => k === '房間' || k === '代號組' || k === '柱位包覆' ? '' : `<span class="kind">${esc(k)}</span>`; // 柱位包覆：空間名稱已帶「（柱位包覆）」
   const pendTag = li => CUR[li] && CUR[li].pend ? '<span class="pend">待送</span>' : '';
   const roomTitle = r => `<b class="mono">${esc(r.rid)}</b> ${esc(r.nm)}${r.kind === '代號組' ? '' : kindTag(r.kind)}`;
   const roomCodes = r => {

@@ -1,6 +1,6 @@
 /**
  * 房間圖面：登記畫面下方顯示該房間在「工項分層數量圖」上的位置。
- * - 索引 plans/index.js（window.PLANS，由 進度登記網站規劃/_程式/房間圖面/build.py 產生），第一次進房間才載入。
+ * - 索引 plans/index.js（window.PLANS，由 W2 - 進度登記網站規劃/_程式/房間圖面/build.py 產生），第一次進房間才載入。
  * - PLANS.rooms[房間ID] = [圖, x0, y0, x1, y1, 格線[[標號, 0=X/1=Y, 像素]], 房間範圍 | null]
  *   裁切範圍＝房間外側最近的 X／Y 軸線再外擴一點；PLANS.floors[工項|樓層] 為整層圖。
  * - 圖檔切成 PLANS.tile 像素的圖塊 plans/<圖>/<列>_<欄>.webp，只載入看得到的幾塊。
