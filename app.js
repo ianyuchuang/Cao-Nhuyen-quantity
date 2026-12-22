@@ -44,7 +44,7 @@
   let DAY = localToday();   // 偵測頁面跨日
   let DATE_TOUCHED = false; // 使用者手動改過施工日期
   const S = {
-    tab: 'A', date: localToday(),
+    tab: 'G', date: localToday(),
     a: { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} },
     c: { ci: 0, fl: null },
     e: { ci: 0, open: null },
@@ -1006,8 +1006,6 @@
     if (S.a.ci != null && !CATS[S.a.ci]) S.a = { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} };
     if (!CATS[S.c.ci]) S.c.ci = 0;
     if (!CATS[S.e.ci]) S.e.ci = 0;
-    if (window.innerWidth >= 900 && !start.done) S.tab = 'E';
-    start.done = true;
     render();
     if (!STALE) flush();
   }
