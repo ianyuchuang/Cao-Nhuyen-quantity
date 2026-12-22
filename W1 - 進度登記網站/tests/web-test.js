@@ -80,7 +80,7 @@ ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') &&
 
 // ---------- 房間總覽：施工順序（web/seq.js、web/finish.js，2026-12-22） ----------
 {
-  const { seqRooms, seqBuild, seqStatus } = require('../web/seq.js');
+  const { seqRooms, seqBuild, seqStatus, seqName } = require('../web/seq.js');
   const { FINISH } = require('../web/finish.js');
   const L = (fl, rid, cat, code, ref) => ({ fl, rid, nm: '', cat, code, ref });
   const locs = [L('B1F', 'B107', '貼面磚', 'F7', 'f7'), L('B1F', 'B107', '貼面磚', 'W3a', 'w3a'), L('B1F', 'B107', '防水', 'M2', 'm2'), L('B1F', 'B107', '天花板', 'C6', 'c6'),
@@ -95,6 +95,7 @@ ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') &&
   ok(chain('RT01', '地坪') === 'F12>M3>F18', '屋頂平台：F12 砂漿 → M3 防水 → F18');
   ok(chain('B107', '天花') === 'C6' && chain('122', '天花') === '補強>C6' && chain('R103', '天花') === 'C3', '天花：平頂油漆 → 補強 → 天花板');
   ok(chain('B202', '防火門') === 'D7+SD3' && room('B202').parts.find(x => x.part === '防火門').steps[0].items[0].refs.length === 2 && chain('B202', '鋁窗') === 'W50', '鋁窗、防火門各一列，每個型號一格、同型號合併樘數；百葉窗歸鋁窗');
+  ok(seqName('W22') === 'W22 美耐板' && seqName('B3') === 'B3 不銹鋼踢腳' && seqName('F17') === 'F17', '無登記項目顯示裝修表名稱；材料編號表沒有的只顯示代號');
   const w = room('515').parts.find(x => x.part === '牆面');
   ok(chain('515', '牆面') === 'W5+W6' && w.steps[0].items[1].refs.length === 2, 'W5、W6 同一步；同代號的牆面與柱位合併');
   ok(O.skipped.map(l => l.ref).join() === 'd10,d54,x', '無防火時效的鋼板門、蜂巢推門、立面不列');
