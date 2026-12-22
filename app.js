@@ -631,10 +631,14 @@
     if (!OV) {
       OV = seqBuild(DEMO ? [] : FINISH, LOCS.map(l => {
         const r = ROOMS[l.ri];
-        return { fl: l.fl, rid: r.kind === '代號組' ? '' : r.rid, nm: r.nm, cat: CATS[l.ci].cat, code: ITEMS[l.ii].code, ref: l.li };
+        return { fl: l.fl, rid: r.kind === '代號組' ? '' : r.rid, nm: r.nm, cat: CATS[l.ci].cat, code: ITEMS[l.ii].code, full: ITEMS[l.ii].name, ref: l.li };
       }));
       OV.rooms.sort((a, b) => flIdx(a.fl) - flIdx(b.fl) || cmpRid(a.rid, b.rid));
-      OV.rooms.forEach(r => r.parts.forEach(p => p.steps.forEach(x => x.items.forEach(i => { i.color = colorOf(r.fl, r.rid, r.nm, i.code); }))));
+      OV.rooms.forEach(r => r.parts.forEach(p => p.steps.forEach(x => x.items.forEach(i => {
+        // 門窗代號（W5、W7…）和牆面代號重複，不查色彩計畫；改列品名規格
+        if (SEQ_FLAT[p.part]) i.spec = ITEMS[LOCS[i.refs[0]].ii].short.replace(i.code, '').replace(/[（(](數量|規格)為.*$/, '').trim();
+        else i.color = colorOf(r.fl, r.rid, r.nm, i.code);
+      }))));
       OV.floors = [...new Set(OV.rooms.map(r => r.fl))];
     }
     return OV;
@@ -712,19 +716,20 @@
       return { n: P.length, done, st: !P.length ? 'none' : done === P.length ? 'done' : P.some(p => p.started) ? 'doing' : 'todo' };
     };
     // 有搜尋字就找全部樓層（房號不會重複，不用先切樓層）
-    const base = O.rooms.filter(r => q ? (r.rid + ' ' + r.nm + ' ' + r.parts.map(p => p.steps.map(x => x.items.map(i => i.code + i.name + (i.color ? ' ' + i.color.m + i.color.f : '')).join(' ')).join(' ') + ' ' + p.none.join(' ')).join(' ')).toLowerCase().includes(q) : s.fl === '全部' || r.fl === s.fl)
+    const base = O.rooms.filter(r => q ? (r.rid + ' ' + r.nm + ' ' + r.parts.map(p => p.steps.map(x => x.items.map(i => i.code + i.name + (i.color ? ' ' + i.color.m + i.color.f : '') + (i.spec ? ' ' + i.spec : '')).join(' ')).join(' ') + ' ' + p.none.join(' ')).join(' ')).toLowerCase().includes(q) : s.fl === '全部' || r.fl === s.fl)
       .map(r => ({ r, x: state(r) }));
     const cnt = k => base.filter(b => b.x.st === k).length;
     const list = base.filter(b => !s.st || b.x.st === s.st);
     const stTxt = { done: '全部完成', doing: '施工中', todo: '未開始', none: '無登記項目' };
     const part = p => {
-      const t = seqStatus(p, seqPct);
+      const t = seqStatus(p, seqPct), flat = SEQ_FLAT[p.part];
       const chain = p.steps.map(x => x.items.map(it => {
         const v = seqPct(it), li = it.refs.find(l => val(l) < 99.995);
-        return `<button type="button" class="rv-i ${v >= 99.995 ? 'done' : t.next.includes(it) ? 'next' : ''}" data-g="go" data-li="${li == null ? it.refs[0] : li}" title="到登記畫面">${v >= 99.995 ? '✓ ' : ''}${seqLabel(it)}<small>${fp(v)}</small>${it.color ? `<span class="rv-m" title="色彩計畫第 ${esc(it.color.p)} 張">${esc(it.color.m)}${it.color.f ? `<i>${it.color.f}</i>` : ''}</span>` : ''}</button>`;
+        return `<button type="button" class="rv-i ${v >= 99.995 ? 'done' : !flat && t.next.includes(it) ? 'next' : ''}" data-g="go" data-li="${li == null ? it.refs[0] : li}" title="到登記畫面">${v >= 99.995 ? '✓ ' : ''}${seqLabel(it)}${flat ? `${it.refs.length} 樘` : ''}<small>${fp(v)}</small>${it.spec ? `<span class="rv-m">${esc(it.spec)}</span>` : ''}${it.color ? `<span class="rv-m" title="色彩計畫第 ${esc(it.color.p)} 張">${esc(it.color.m)}${it.color.f ? `<i>${it.color.f}</i>` : ''}</span>` : ''}</button>`;
       }).join('')).join('<span class="rv-a" aria-label="接著">›</span>');
+      const refs = flat ? [].concat(...p.steps[0].items.map(i => i.refs)) : [];
       const none = p.none.length ? `<span class="rv-x" title="裝修表有列，網站沒有這個登記項目">${esc(p.none.join('、'))} 無登記項目</span>` : '';
-      const next = !p.steps.length ? '' : t.done ? '<span class="rv-ok">✓ 100%</span>' : `<span class="muted">${t.started ? '接續' : '先做'}</span> ${t.next.map(seqLabel).join('、')}`;
+      const next = !p.steps.length ? '' : t.done ? '<span class="rv-ok">✓ 100%</span>' : flat ? `<span class="muted">完成</span> ${refs.filter(l => val(l) >= 99.995).length} / ${refs.length} 樘` : `<span class="muted">${t.started ? '接續' : '先做'}</span> ${t.next.map(seqLabel).join('、')}`;
       return `<div class="rv-p"><span class="rv-l">${p.part}</span><div class="rv-c">${chain}${none}</div><div class="rv-n">${next}</div></div>`;
     };
     let fl = '';
@@ -736,7 +741,7 @@
     return `<div class="pg"><div class="tools"><div class="flchips">${['全部'].concat(O.floors).map(f => `<button type="button" data-g="fl" data-fl="${esc(f)}" class="${!q && f === s.fl ? 'on' : ''}">${esc(f)}</button>`).join('')}</div>
       <input id="g-search" type="search" data-gsearch="1" placeholder="搜尋全部樓層：房號、空間、代號、型號" value="${esc(s.q)}" aria-label="搜尋房間">
       <div class="flchips">${[['', '全部狀態', base.length], ['doing', '施工中', cnt('doing')], ['todo', '未開始', cnt('todo')], ['done', '全部完成', cnt('done')]].map(([k, t, n]) => `<button type="button" data-g="st" data-st="${k}" class="${s.st === k ? 'on' : ''}">${t} ${n}</button>`).join('')}</div></div>
-      <p class="note">順序依室內裝修表由底層排到面層；地坪、牆面各自排，彼此不分先後。% 是該房間的施作完成 %（不含進料）。點項目可到登記畫面。項目下方是色彩計畫的型號；「推定」＝色彩計畫沒列這間、依同類空間填，「待確認」＝與裝修表不一致。</p>
+      <p class="note">順序依室內裝修表由底層排到面層；地坪、牆面、天花各自排，彼此不分先後；鋁窗、防火門每個型號一格，沒有順序。防火門只列有防火時效的門與防火捲門。% 是該房間的施作完成 %（不含進料）。點項目可到登記畫面。地坪、牆面項目下方是色彩計畫的型號；「推定」＝色彩計畫沒列這間、依同類空間填。</p>
       ${rows || '<p class="empty">沒有符合的房間。</p>'}</div>`;
   }
 

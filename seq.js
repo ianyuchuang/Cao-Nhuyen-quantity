@@ -1,10 +1,13 @@
 /**
  * 房間施工順序（房間總覽分頁與測試共用）
- * 依裝修表（finish.js）把每間房分成 地坪、牆面 兩個部位（天花、門窗依使用者 2026-12-22 指示不列），各部位由底層到面層排順序；
+ * 依裝修表（finish.js）把每間房分成 地坪、牆面、天花，各部位由底層到面層排順序；鋁窗、防火門各一列，每個型號一格，不分先後；
  * 部位之間不排先後。同一步有多個代號（例：W5＋W6）視為同時施作，全部 100% 才算該步完成。
- * 地坪：隔音墊 G → 砂漿 F12 → 防水 M → 面材；牆面：輕隔間 → 防水 M → 面材 → 踢腳。
+ * 地坪：隔音墊 G → 砂漿 F12 → 防水 M → 面材；牆面：輕隔間 → 防水 M → 面材 → 踢腳；天花：平頂油漆 → 補強構架 → 天花板。
+ * 鋁窗＝鋁窗 W、鋁門窗 DW、百葉窗；防火門＝品名有防火時效（60A、60B、1 小時）的鋼板門與防火捲門。
+ * 沒有防火時效的鋼板門（D10、D21 等）、蜂巢推門、複壁檢修門 DA 不列。
  */
-var SEQ_PARTS = ['地坪', '牆面'];
+var SEQ_PARTS = ['地坪', '牆面', '天花', '鋁窗', '防火門'];
+var SEQ_FLAT = { '鋁窗': 1, '防火門': 1 }; // 沒有施工順序的部位
 
 /** 位置標示的房號 → 裝修表房號（多間合併、分區、從別間面向本間的牆） */
 var SEQ_ALIAS = {
@@ -44,10 +47,10 @@ function seqRooms(fl, rid, known) {
   return ok ? out : [];
 }
 
-/** 工項、代號 → [[部位, 步驟序, 顯示代號, 名稱]…]；wallM＝裝修表牆面有列防水 */
-function seqSteps(cat, code, wallM) {
+/** 工項、代號 → [[部位, 步驟序, 顯示代號, 名稱]…]；wallM＝裝修表牆面有列防水；full＝工項全名（分辨防火時效） */
+function seqSteps(cat, code, wallM, full) {
   cat = String(cat).replace(/（示範）$/, '');
-  var F = '地坪', W = '牆面';
+  var F = '地坪', W = '牆面', C = '天花';
   if (cat === '隔音墊') return [[F, 1, code, '隔音墊']];
   if (cat === '泥作') return [[F, 2, code, code === 'F12' ? '砂漿粉光' : '']];
   if (cat === '防水') {
@@ -64,9 +67,14 @@ function seqSteps(cat, code, wallM) {
   if (cat === '天然石材（地坪）') return [[F, 4, code, '石材']];
   if (cat === '天然石材（立面）') return [[W, 3, code, '石材']];
   if (cat === '油漆') {
-    if (/^C/.test(code)) return []; // 平頂油漆屬天花，不列
+    if (/^C/.test(code)) return [[C, 1, code.replace(/版$/, ''), '平頂油漆']];
     if (/^B/.test(code)) return [[W, 4, 'B2', '踢腳']];
     return [[W, 3, code, '油漆']];
+  }
+  if (cat === '天花板') return [code === '補強' ? [C, 2, code, '構架'] : [C, 3, code, code === 'C15' ? '砂漿粉光' : '天花板']];
+  if (cat === '門窗') {
+    if (/^D?W/.test(code)) return [['鋁窗', 1, code, '']];
+    if (/^S?D\d/.test(code) && /60[AB]|1小時防火|防火電動捲門/.test(full || '')) return [['防火門', 1, code, '']];
   }
   return [];
 }
@@ -75,7 +83,7 @@ function seqSteps(cat, code, wallM) {
 function seqHas(code, have) { return !!have[code] || (code === 'W5' && !!have.W6); }
 
 /**
- * 建立房間清單。locs：[{ fl, rid, nm, cat, code, ref }]（ref 原樣帶回）
+ * 建立房間清單。locs：[{ fl, rid, nm, cat, code, full 工項全名, ref }]（ref 原樣帶回）
  * 回傳 { rooms, skipped }；rooms：[{ fl, rid, nm, inTable, finish, parts: [{ part, steps: [{ n, items: [{ code, name, refs }] }], none: [代號] }] }]
  * none＝裝修表有列、但網站沒有登記項目的代號（只顯示，不列入順序）。
  */
@@ -89,7 +97,7 @@ function seqBuild(finish, locs) {
   finish.forEach(function (f) { var r = get(f[0], f[1]); r.nm = f[2]; r.inTable = true; r.finish = f.slice(3); ids[f[0] + '|' + f[1]] = 1; });
   locs.forEach(function (l) { ids[l.fl + '|' + l.rid] = 1; });
   locs.forEach(function (l) {
-    var probe = seqSteps(l.cat, l.code, false);
+    var probe = seqSteps(l.cat, l.code, false, l.full);
     var rs = probe.length ? seqRooms(l.fl, l.rid, function (r) { return !!ids[l.fl + '|' + r]; }) : [];
     if (!rs.length) { skipped.push(l); return; }
     rs.forEach(function (rid) {
@@ -99,7 +107,7 @@ function seqBuild(finish, locs) {
         r.nm = String(l.nm || '').replace(/（(柱位包覆|無地坪裝修編號)）$/, '').replace(/（推定.*$/, '（推定）').split(' (')[0];
         r.weak = l.cat === '輕隔間';
       }
-      seqSteps(l.cat, l.code, !!r.finish && /M/.test(r.finish[1])).forEach(function (s) {
+      seqSteps(l.cat, l.code, !!r.finish && /M/.test(r.finish[1]), l.full).forEach(function (s) {
         var P = r.P[s[0]] = r.P[s[0]] || {}, S = P[s[1]] = P[s[1]] || [];
         var it = S.filter(function (x) { return x.code === s[2]; })[0];
         if (!it) S.push(it = { code: s[2], name: s[3], refs: [] });
@@ -108,7 +116,7 @@ function seqBuild(finish, locs) {
     });
   });
   order.forEach(function (r) {
-    var f = r.finish || ['', '', '', ''], want = { '地坪': f[0], '牆面': f[1] + (f[3] ? '+' + f[3] : '') };
+    var f = r.finish || ['', '', '', ''], want = { '地坪': f[0], '牆面': f[1] + (f[3] ? '+' + f[3] : ''), '天花': f[2] };
     r.parts = SEQ_PARTS.map(function (p) {
       var P = r.P[p] || {}, have = {};
       var steps = Object.keys(P).sort().map(function (n) {
@@ -135,4 +143,4 @@ function seqStatus(part, pctOf) {
   });
   return { done: part.steps.length > 0 && !next.length, started: started, next: next };
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { seqRooms: seqRooms, seqSteps: seqSteps, seqBuild: seqBuild, seqStatus: seqStatus };
+if (typeof module !== 'undefined' && module.exports) module.exports = { SEQ_FLAT: SEQ_FLAT, seqRooms: seqRooms, seqSteps: seqSteps, seqBuild: seqBuild, seqStatus: seqStatus };
