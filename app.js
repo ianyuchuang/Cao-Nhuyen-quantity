@@ -594,11 +594,11 @@
     if (s.open) {
       const [ii, f] = s.open, o = ITEMS[ii];
       if (f === CODE_FL) {
-        drawer = `<div class="dh"><div style="flex:1;min-width:0"><div class="muted" style="font-size:.74rem">${esc(C.cat)}・代號層</div><b><span class="code">${esc(o.code)}</span>${esc(o.short.slice(0, 26))}</b></div><button type="button" class="btn" data-e="close" aria-label="關閉">✕</button></div><div class="db">${codeLevel(s.ci, ii)}</div>`;
+        drawer = `<div class="dh"><div style="flex:1;min-width:0"><div class="muted" style="font-size:.74rem">${esc(C.cat)}・代號層</div><b><span class="code">${esc(o.code)}</span>${esc(o.short)}</b></div><button type="button" class="btn" data-e="close" aria-label="關閉">✕</button></div><div class="db">${codeLevel(s.ci, ii)}</div>`;
       } else {
         const R = floorRooms(s.ci, f).filter(r => r.locs.some(l => LOCS[l].ii === ii));
         const x = sum(itemFloorLocs(ii, f));
-        drawer = `<div class="dh"><div style="flex:1;min-width:0"><div class="muted" style="font-size:.74rem">${esc(C.cat)}・${esc(f)}</div><b><span class="code">${esc(o.code)}</span>${esc(o.short.slice(0, 26))}</b><div class="qty" style="font-size:.76rem">${fmt(x.d, o.unit)} / ${fmt(x.q, o.unit)} ${esc(o.unit)}（${fp(x.p)}）・${R.length} 間</div></div><button type="button" class="btn" data-e="close" aria-label="關閉">✕</button></div>
+        drawer = `<div class="dh"><div style="flex:1;min-width:0"><div class="muted" style="font-size:.74rem">${esc(C.cat)}・${esc(f)}</div><b><span class="code">${esc(o.code)}</span>${esc(o.short)}</b><div class="qty" style="font-size:.76rem">${fmt(x.d, o.unit)} / ${fmt(x.q, o.unit)} ${esc(o.unit)}（${fp(x.p)}）・${R.length} 間</div></div><button type="button" class="btn" data-e="close" aria-label="關閉">✕</button></div>
           ${bulkBar(`${o.code} ${f} 整層施作設為`, 'e-cell')}
           <div class="db" data-keep="e-db">${R.map(r => `<div style="padding:9px 14px;border-bottom:1px solid var(--line2);display:grid;gap:6px"><span>${roomTitle(r)}</span>${r.locs.filter(li => LOCS[li].ii === ii).map(li => { const l = LOCS[li]; return `<div class="hl" style="display:grid;gap:3px;padding:4px 6px"><span style="font-size:.78rem">${l.tag ? `<b class="mono">${esc(l.rid)}</b>` : `<span class="code">${esc(o.code)}</span><span class="qty">${fmt(l.q, o.unit)} ${esc(o.unit)}</span>`}${pendTag(li)}</span>${l.tag ? toggles(li) : chips(li, val(li), null, 'set')}</div>`; }).join('')}</div>`).join('')}</div>`;
       }
@@ -611,7 +611,7 @@
         const op = o.official != null && o.total ? o.official / o.total * 100 : null;
         let diff = o.web != null && o.official != null ? r2(o.web - o.official) : null;
         if (diff != null && Math.abs(diff) < 0.005) diff = 0;
-        return `<tr><th class="rh" title="${esc(o.name)}"><span class="code">${esc(o.code)}</span><span class="muted">${esc(o.short.slice(0, 14))}</span></th>${fls.map(f => {
+        return `<tr><th class="rh" title="${esc(o.name)}"><span class="rhn"><span class="code">${esc(o.code)}</span><span class="muted">${esc(o.short)}</span></span></th>${fls.map(f => {
           const L = itemFloorLocs(i, f);
           if (!L.length) {
             if (f !== CODE_FL) return '<td><span class="na"></span></td>';
