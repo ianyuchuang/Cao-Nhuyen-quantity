@@ -32,6 +32,7 @@
   let DEMO = false;
   let ME = null, GOLIVE = '', TODAY = localToday(), VERSION = '';
   let CATS = [], ITEMS = [], LOCS = [], ROOMS = [], IDX = {}, LVIDX = {};
+  let OV = null;            // 房間總覽的房間與施工順序（seq.js），第一次打開分頁才建立
   let CUR = {};             // li → {p,f,s,d,by,pend}
   let OUTBOX = [];          // 待送批次
   let CONFLICTS = [];       // {id(位置ID), mine:{p|f,s}, server:[...], reason, level, date(原批次施工日期)}
@@ -46,7 +47,8 @@
     tab: 'A', date: localToday(),
     a: { view: 'cat', ci: null, fl: null, ri: null, q: '', draft: {} },
     c: { ci: 0, fl: null },
-    e: { ci: 0, open: null }
+    e: { ci: 0, open: null },
+    g: { fl: '', st: '', q: '', y: 0 }
   };
 
   // ================= 登入（Google Identity Services） =================
@@ -277,7 +279,7 @@
   // ================= 資料整理 =================
   function ingest(j) {
     ME = j.user; GOLIVE = j.goLive || ''; TODAY = j.today || localToday(); VERSION = j.version || '';
-    CATS = []; ITEMS = []; LOCS = []; ROOMS = []; IDX = {}; LVIDX = {}; CUR = {};
+    CATS = []; ITEMS = []; LOCS = []; ROOMS = []; IDX = {}; LVIDX = {}; CUR = {}; OV = null;
     const catIdx = {}, rmap = {};
     j.items.forEach((a, ii) => {
       const [lv, name, unit, cat, code, tag, web, official, opening, matSum, matLast] = a;
@@ -624,6 +626,64 @@
       <div class="drawer ${s.open ? 'open' : ''}">${drawer}</div></div>`;
   }
 
+  // ================= 版面 G：房間總覽（各房間的施工順序） =================
+  function overview() {
+    if (!OV) {
+      OV = seqBuild(DEMO ? [] : FINISH, LOCS.map(l => {
+        const r = ROOMS[l.ri];
+        return { fl: l.fl, rid: r.kind === '代號組' ? '' : r.rid, nm: r.nm, cat: CATS[l.ci].cat, code: ITEMS[l.ii].code, ref: l.li };
+      }));
+      OV.rooms.sort((a, b) => flIdx(a.fl) - flIdx(b.fl) || cmpRid(a.rid, b.rid));
+      OV.floors = [...new Set(OV.rooms.map(r => r.fl))];
+    }
+    return OV;
+  }
+  /** 某代號在本房間的施作完成 %（依數量加權；沒有全部 100% 就不顯示 100） */
+  function seqPct(it) {
+    if (it.refs.every(li => val(li) >= 99.995)) return 100;
+    let q = 0, d = 0;
+    it.refs.forEach(li => { q += LOCS[li].q; d += LOCS[li].q * val(li); });
+    return Math.min(99.9, q ? d / q : 0);
+  }
+  const seqLabel = it => `<b class="mono">${esc(it.code)}</b>${esc(it.name)}`;
+  function renderG() {
+    const s = S.g, O = overview();
+    if (s.fl !== '全部' && !O.floors.includes(s.fl)) s.fl = O.floors[0] || '全部';
+    const q = s.q.trim().toLowerCase();
+    const state = r => {
+      const P = r.parts.filter(p => p.steps.length).map(p => seqStatus(p, seqPct));
+      const done = P.filter(p => p.done).length;
+      return { n: P.length, done, st: !P.length ? 'none' : done === P.length ? 'done' : P.some(p => p.started) ? 'doing' : 'todo' };
+    };
+    // 有搜尋字就找全部樓層（房號不會重複，不用先切樓層）
+    const base = O.rooms.filter(r => q ? (r.rid + ' ' + r.nm + ' ' + r.parts.map(p => p.steps.map(x => x.items.map(i => i.code + i.name).join(' ')).join(' ') + ' ' + p.none.join(' ')).join(' ')).toLowerCase().includes(q) : s.fl === '全部' || r.fl === s.fl)
+      .map(r => ({ r, x: state(r) }));
+    const cnt = k => base.filter(b => b.x.st === k).length;
+    const list = base.filter(b => !s.st || b.x.st === s.st);
+    const stTxt = { done: '全部完成', doing: '施工中', todo: '未開始', none: '無登記項目' };
+    const part = p => {
+      const t = seqStatus(p, seqPct);
+      const chain = p.steps.map(x => x.items.map(it => {
+        const v = seqPct(it), li = it.refs.find(l => val(l) < 99.995);
+        return `<button type="button" class="rv-i ${v >= 99.995 ? 'done' : t.next.includes(it) ? 'next' : ''}" data-g="go" data-li="${li == null ? it.refs[0] : li}" title="到登記畫面">${v >= 99.995 ? '✓ ' : ''}${seqLabel(it)}<small>${fp(v)}</small></button>`;
+      }).join('')).join('<span class="rv-a" aria-label="接著">›</span>');
+      const none = p.none.length ? `<span class="rv-x" title="裝修表有列，網站沒有這個登記項目">${esc(p.none.join('、'))} 無登記項目</span>` : '';
+      const next = !p.steps.length ? '' : t.done ? '<span class="rv-ok">✓ 100%</span>' : `<span class="muted">${t.started ? '接續' : '先做'}</span> ${t.next.map(seqLabel).join('、')}`;
+      return `<div class="rv-p"><span class="rv-l">${p.part}</span><div class="rv-c">${chain}${none}</div><div class="rv-n">${next}</div></div>`;
+    };
+    let fl = '';
+    const rows = list.map(({ r, x }) => {
+      const head = r.fl !== fl && (q || s.fl === '全部') ? `<h3 class="rv-f mono">${esc(r.fl)}</h3>` : '';
+      fl = r.fl;
+      return `${head}<section class="rv"><div class="rv-h"><span><b class="mono">${esc(r.rid)}</b> ${esc(r.nm)}${r.inTable || DEMO ? '' : '<span class="kind">裝修表未列</span>'}</span><span class="rv-s ${x.st}">${stTxt[x.st]}${x.st === 'doing' ? `・${x.done}/${x.n} 部位 100%` : ''}</span></div>${r.parts.map(part).join('')}</section>`;
+    }).join('');
+    return `<div class="pg"><div class="tools"><div class="flchips">${['全部'].concat(O.floors).map(f => `<button type="button" data-g="fl" data-fl="${esc(f)}" class="${!q && f === s.fl ? 'on' : ''}">${esc(f)}</button>`).join('')}</div>
+      <input id="g-search" type="search" data-gsearch="1" placeholder="搜尋全部樓層：房號、空間、代號" value="${esc(s.q)}" aria-label="搜尋房間">
+      <div class="flchips">${[['', '全部狀態', base.length], ['doing', '施工中', cnt('doing')], ['todo', '未開始', cnt('todo')], ['done', '全部完成', cnt('done')]].map(([k, t, n]) => `<button type="button" data-g="st" data-st="${k}" class="${s.st === k ? 'on' : ''}">${t} ${n}</button>`).join('')}</div></div>
+      <p class="note">順序依室內裝修表由底層排到面層；地坪、牆面各自排，彼此不分先後。% 是該房間的施作完成 %（不含進料）。點項目可到登記畫面。</p>
+      ${rows || '<p class="empty">沒有符合的房間。</p>'}</div>`;
+  }
+
   // ================= 繪製 =================
   const stage = () => $('stage');
   function render() {
@@ -651,7 +711,7 @@
     // 正在輸入的值（還沒觸發 change）：背景重繪（送出結果回來、圖面載入）後寫回，不會被清掉
     const typing = fid && ae.tagName === 'INPUT' && ae.type !== 'checkbox' ? ae.value : null;
     const y = window.scrollY;
-    st.innerHTML = { A: renderA, C: renderC, E: renderE }[S.tab]();
+    st.innerHTML = { A: renderA, C: renderC, E: renderE, G: renderG }[S.tab]();
     st.querySelectorAll('[data-keep]').forEach(n => { const k = keep[n.dataset.keep]; if (k) { n.scrollTop = k[0]; n.scrollLeft = k[1]; } });
     window.scrollTo(0, y);
     if (fid) {
@@ -675,7 +735,7 @@
 
   // ================= 事件 =================
   function wire() {
-    $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; S.tab = b.dataset.tab; CF = null; render(); });
+    $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; S.tab = b.dataset.tab; CF = null; render(); if (S.tab === 'G') window.scrollTo(0, S.g.y); });
     $('workDate').addEventListener('change', e => {
       const v = e.target.value;
       if (!v || v > TODAY || (GOLIVE && v < GOLIVE)) { toast(GOLIVE ? `施工日期要在 ${GOLIVE} 到 ${TODAY} 之間` : '施工日期不能晚於今天'); e.target.value = S.date; return; }
@@ -684,7 +744,7 @@
     $('bars').addEventListener('click', onClick);
     stage().addEventListener('click', onClick);
     stage().addEventListener('change', onChange);
-    stage().addEventListener('input', e => { if (e.target.dataset.asearch) { S.a.q = e.target.value; render(); } });
+    stage().addEventListener('input', e => { if (e.target.dataset.asearch) { S.a.q = e.target.value; render(); } else if (e.target.dataset.gsearch) { S.g.q = e.target.value; render(); } });
     stage().addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.id && e.target.id.startsWith('mat-')) { e.preventDefault(); const i = +e.target.id.slice(4); submitMaterial(i, e.target.value); }
     });
@@ -770,6 +830,19 @@
       else if (d.c === 'col') askBulk(itemFloorLocs(+d.ii, s.fl), 100, `${ITEMS[+d.ii].code} ${s.fl} 整欄`, '樓層');
       else if (d.c === 'row') { const r = ROOMS[+d.ri]; askBulk(r.locs, 100, `${r.rid} 整列`, '房間'); }
       return;
+    }
+    if (d.g) {
+      const s = S.g; CF = null;
+      if (d.g === 'fl') { s.fl = d.fl; s.q = ''; }
+      else if (d.g === 'st') s.st = d.st;
+      else if (d.g === 'go') {
+        if (Object.keys(S.a.draft).length && !confirm('登記畫面有未儲存的變更，確定離開？')) return;
+        const l = LOCS[+d.li];
+        s.y = window.scrollY;
+        S.a = { view: 'loc', ci: l.ci, fl: l.fl, ri: l.ri, q: '', draft: {} }; S.tab = 'A';
+        render(); window.scrollTo(0, 0); return;
+      }
+      s.y = 0; render(); return;
     }
     if (d.e) {
       const s = S.e; CF = null;
