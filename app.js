@@ -634,6 +634,7 @@
         return { fl: l.fl, rid: r.kind === '代號組' ? '' : r.rid, nm: r.nm, cat: CATS[l.ci].cat, code: ITEMS[l.ii].code, ref: l.li };
       }));
       OV.rooms.sort((a, b) => flIdx(a.fl) - flIdx(b.fl) || cmpRid(a.rid, b.rid));
+      OV.rooms.forEach(r => r.parts.forEach(p => p.steps.forEach(x => x.items.forEach(i => { i.color = colorOf(r.fl, r.rid, r.nm, i.code); }))));
       OV.floors = [...new Set(OV.rooms.map(r => r.fl))];
     }
     return OV;
@@ -644,6 +645,61 @@
     let q = 0, d = 0;
     it.refs.forEach(li => { q += LOCS[li].q; d += LOCS[li].q * val(li); });
     return Math.min(99.9, q ? d / q : 0);
+  }
+  // ---- 檢視圖面：底部彈窗（做法同施工儀表板的專管缺失彈窗） ----
+  let PS = null; // { r 房間, opts 可看的圖, i 目前第幾張 }
+  /** 這間房可看的圖：每個工項一張；同工項分區（例：121面117、121面118）各一張 */
+  function planOpts(r) {
+    const by = {};
+    r.parts.forEach(p => p.steps.forEach(x => x.items.forEach(it => it.refs.forEach(li => {
+      const l = LOCS[li], R = ROOMS[l.ri], c = CATS[l.ci].cat;
+      (by[c] = by[c] || {})[R.key] = { cat: c, fl: l.fl, key: R.key, rid: R.rid };
+    }))));
+    return [].concat(...Object.keys(by).map(c => {
+      const all = Object.values(by[c]).sort((a, b) => /\|柱$/.test(a.key) - /\|柱$/.test(b.key)), seen = {}; // 牆面與柱位同一間：留牆面那張
+      if (!window.PLANS) return all.slice(0, 1);
+      const on = all.filter(o => window.Plan.roomOnPlan(o.key) && !seen[o.rid] && (seen[o.rid] = 1));
+      return (on.length ? on : all.slice(0, 1)).map((o, _, a) => Object.assign({ t: a.length > 1 ? c + ' ' + o.rid : c }, o));
+    }));
+  }
+  function openPlan(fl, rid) {
+    const r = overview().rooms.find(x => x.fl === fl && x.rid === rid); if (!r) return;
+    PS = { r, i: null };
+    drawPlan();
+    const d = $('planSheet');
+    if (!d.open) { d.showModal(); document.documentElement.classList.add('noscroll'); }
+  }
+  function drawPlan() {
+    const { r } = PS, ready = !!window.PLANS;
+    PS.opts = planOpts(r);
+    if (ready && PS.i == null) {
+      // 先開「接續」那一項的圖；圖上沒有這間房的範圍就換有的
+      const nx = r.parts.map(p => seqStatus(p, seqPct).next[0]).filter(Boolean).map(it => CATS[LOCS[it.refs[0]].ci].cat);
+      const pick = f => PS.opts.findIndex(f), has = o => !!window.Plan.roomOnPlan(o.key);
+      PS.i = [pick(o => nx.includes(o.cat) && has(o)), pick(has), 0].find(i => i >= 0);
+      PS.opts.forEach(o => window.Plan.reset(o.key));
+    }
+    const o = PS.opts[PS.i || 0];
+    const chips = ready && PS.opts.length > 1 ? `<div class="flchips" role="group" aria-label="選擇工項圖面">${PS.opts.map((x, i) => `<button type="button" data-ps="${i}" class="${i === PS.i ? 'on' : ''}" aria-pressed="${i === PS.i}">${esc(x.t)}</button>`).join('')}</div>` : '';
+    const body = o ? window.Plan.html(o.key, o.cat, o.fl, () => { if (PS && $('planSheet').open) drawPlan(); }) : '<p class="muted plan-msg">此位置沒有分層數量圖。</p>';
+    $('planSheet').innerHTML = `<div class="ps-in"><div class="ps-hd"><div class="ps-grab"></div><span><b id="psTitle">${esc(r.rid)} ${esc(r.nm)}</b><small>${esc(r.fl)}・檢視圖面</small></span><button type="button" data-ps="close" aria-label="關閉">✕</button></div><div class="ps-bd">${chips}${body}</div></div>`;
+  }
+  function wirePlan() {
+    const d = $('planSheet'); let y0 = null;
+    d.addEventListener('click', e => {
+      if (e.target === d) { d.close(); return; } // 點背景
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.ps === 'close') { d.close(); return; }
+      if (b.dataset.ps != null) { PS.i = +b.dataset.ps; drawPlan(); }
+      else if (b.dataset.planWhole != null) { window.Plan.toggle(b.dataset.planWhole); drawPlan(); }
+    });
+    // 按住標題列往下拉也可以關
+    const inner = () => d.querySelector('.ps-in');
+    d.addEventListener('pointerdown', e => { const h = e.target.closest('.ps-hd'); if (h && !e.target.closest('button')) { y0 = e.clientY; h.setPointerCapture(e.pointerId); /* 鎖在標題列：鎖在 dialog 上，放開時會被當成點背景 */ } });
+    d.addEventListener('pointermove', e => { if (y0 != null) inner().style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
+    const end = e => { if (y0 == null) return; const dy = e.clientY - y0; y0 = null; if (e.type === 'pointerup' && dy > 90) d.close(); else inner().style.transform = ''; };
+    d.addEventListener('pointerup', end); d.addEventListener('pointercancel', end);
+    d.addEventListener('close', () => { if (d.open) return; /* 關掉後馬上又開：close 事件晚到，不要清掉新的內容 */ document.documentElement.classList.remove('noscroll'); d.innerHTML = ''; PS = null; });
   }
   const seqLabel = it => `<b class="mono">${esc(it.code)}</b>${esc(it.name)}`;
   function renderG() {
@@ -656,7 +712,7 @@
       return { n: P.length, done, st: !P.length ? 'none' : done === P.length ? 'done' : P.some(p => p.started) ? 'doing' : 'todo' };
     };
     // 有搜尋字就找全部樓層（房號不會重複，不用先切樓層）
-    const base = O.rooms.filter(r => q ? (r.rid + ' ' + r.nm + ' ' + r.parts.map(p => p.steps.map(x => x.items.map(i => i.code + i.name).join(' ')).join(' ') + ' ' + p.none.join(' ')).join(' ')).toLowerCase().includes(q) : s.fl === '全部' || r.fl === s.fl)
+    const base = O.rooms.filter(r => q ? (r.rid + ' ' + r.nm + ' ' + r.parts.map(p => p.steps.map(x => x.items.map(i => i.code + i.name + (i.color ? ' ' + i.color.m + i.color.f : '')).join(' ')).join(' ') + ' ' + p.none.join(' ')).join(' ')).toLowerCase().includes(q) : s.fl === '全部' || r.fl === s.fl)
       .map(r => ({ r, x: state(r) }));
     const cnt = k => base.filter(b => b.x.st === k).length;
     const list = base.filter(b => !s.st || b.x.st === s.st);
@@ -665,7 +721,7 @@
       const t = seqStatus(p, seqPct);
       const chain = p.steps.map(x => x.items.map(it => {
         const v = seqPct(it), li = it.refs.find(l => val(l) < 99.995);
-        return `<button type="button" class="rv-i ${v >= 99.995 ? 'done' : t.next.includes(it) ? 'next' : ''}" data-g="go" data-li="${li == null ? it.refs[0] : li}" title="到登記畫面">${v >= 99.995 ? '✓ ' : ''}${seqLabel(it)}<small>${fp(v)}</small></button>`;
+        return `<button type="button" class="rv-i ${v >= 99.995 ? 'done' : t.next.includes(it) ? 'next' : ''}" data-g="go" data-li="${li == null ? it.refs[0] : li}" title="到登記畫面">${v >= 99.995 ? '✓ ' : ''}${seqLabel(it)}<small>${fp(v)}</small>${it.color ? `<span class="rv-m" title="色彩計畫第 ${esc(it.color.p)} 張">${esc(it.color.m)}${it.color.f ? `<i>${it.color.f}</i>` : ''}</span>` : ''}</button>`;
       }).join('')).join('<span class="rv-a" aria-label="接著">›</span>');
       const none = p.none.length ? `<span class="rv-x" title="裝修表有列，網站沒有這個登記項目">${esc(p.none.join('、'))} 無登記項目</span>` : '';
       const next = !p.steps.length ? '' : t.done ? '<span class="rv-ok">✓ 100%</span>' : `<span class="muted">${t.started ? '接續' : '先做'}</span> ${t.next.map(seqLabel).join('、')}`;
@@ -675,12 +731,12 @@
     const rows = list.map(({ r, x }) => {
       const head = r.fl !== fl && (q || s.fl === '全部') ? `<h3 class="rv-f mono">${esc(r.fl)}</h3>` : '';
       fl = r.fl;
-      return `${head}<section class="rv"><div class="rv-h"><span><b class="mono">${esc(r.rid)}</b> ${esc(r.nm)}${r.inTable || DEMO ? '' : '<span class="kind">裝修表未列</span>'}</span><span class="rv-s ${x.st}">${stTxt[x.st]}${x.st === 'doing' ? `・${x.done}/${x.n} 部位 100%` : ''}</span></div>${r.parts.map(part).join('')}</section>`;
+      return `${head}<section class="rv"><div class="rv-h"><span><b class="mono">${esc(r.rid)}</b> ${esc(r.nm)}${r.inTable || DEMO ? '' : '<span class="kind">裝修表未列</span>'}</span><span class="rv-s ${x.st}">${stTxt[x.st]}${x.st === 'doing' ? `・${x.done}/${x.n} 部位 100%` : ''}</span>${x.n ? `<button type="button" class="rv-plan" data-g="plan" data-fl="${esc(r.fl)}" data-rid="${esc(r.rid)}" aria-label="${esc(r.rid)} 檢視圖面">檢視圖面</button>` : ''}</div>${r.parts.map(part).join('')}</section>`;
     }).join('');
     return `<div class="pg"><div class="tools"><div class="flchips">${['全部'].concat(O.floors).map(f => `<button type="button" data-g="fl" data-fl="${esc(f)}" class="${!q && f === s.fl ? 'on' : ''}">${esc(f)}</button>`).join('')}</div>
-      <input id="g-search" type="search" data-gsearch="1" placeholder="搜尋全部樓層：房號、空間、代號" value="${esc(s.q)}" aria-label="搜尋房間">
+      <input id="g-search" type="search" data-gsearch="1" placeholder="搜尋全部樓層：房號、空間、代號、型號" value="${esc(s.q)}" aria-label="搜尋房間">
       <div class="flchips">${[['', '全部狀態', base.length], ['doing', '施工中', cnt('doing')], ['todo', '未開始', cnt('todo')], ['done', '全部完成', cnt('done')]].map(([k, t, n]) => `<button type="button" data-g="st" data-st="${k}" class="${s.st === k ? 'on' : ''}">${t} ${n}</button>`).join('')}</div></div>
-      <p class="note">順序依室內裝修表由底層排到面層；地坪、牆面各自排，彼此不分先後。% 是該房間的施作完成 %（不含進料）。點項目可到登記畫面。</p>
+      <p class="note">順序依室內裝修表由底層排到面層；地坪、牆面各自排，彼此不分先後。% 是該房間的施作完成 %（不含進料）。點項目可到登記畫面。項目下方是色彩計畫的型號；「推定」＝色彩計畫沒列這間、依同類空間填，「待確認」＝與裝修表不一致。</p>
       ${rows || '<p class="empty">沒有符合的房間。</p>'}</div>`;
   }
 
@@ -735,6 +791,7 @@
 
   // ================= 事件 =================
   function wire() {
+    wirePlan();
     $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; S.tab = b.dataset.tab; CF = null; render(); if (S.tab === 'G') window.scrollTo(0, S.g.y); });
     $('workDate').addEventListener('change', e => {
       const v = e.target.value;
@@ -831,6 +888,7 @@
       else if (d.c === 'row') { const r = ROOMS[+d.ri]; askBulk(r.locs, 100, `${r.rid} 整列`, '房間'); }
       return;
     }
+    if (d.g === 'plan') { openPlan(d.fl, d.rid); return; }
     if (d.g) {
       const s = S.g; CF = null;
       if (d.g === 'fl') { s.fl = d.fl; s.q = ''; }
