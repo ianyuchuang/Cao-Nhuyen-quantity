@@ -77,4 +77,32 @@ ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') &&
   ok(next([t('S-19-0180', '1'), t('S-20-0001', '2')]) === 'S-20-0002', '文件編號：換新前綴（最後開的那張）後從新前綴往下');
 }
 
+// ---------- 房間總覽：施工順序（web/seq.js、web/finish.js，2026-12-22） ----------
+{
+  const { seqRooms, seqBuild, seqStatus } = require('../web/seq.js');
+  const { FINISH } = require('../web/finish.js');
+  const L = (fl, rid, cat, code, ref) => ({ fl, rid, nm: '', cat, code, ref });
+  const locs = [L('B1F', 'B107', '貼面磚', 'F7', 'f7'), L('B1F', 'B107', '貼面磚', 'W3a', 'w3a'), L('B1F', 'B107', '防水', 'M2', 'm2'), L('B1F', 'B107', '天花板', 'C6', 'c6'),
+    L('B2F', 'B202', '地坪（EPOXY）', 'F2', 'f2'), L('B2F', 'B202', '泥作', 'F12', 'f12'), L('B2F', 'B202', '隔音墊', 'G1', 'g1'),
+    L('B2F', 'B202', '門窗', 'D7', 'd7'), L('屋突層', 'RT01', '泥作', 'F12', 'a'), L('屋突層', 'RT01', '防水', 'M3', 'b'), L('屋突層', 'RT01', '貼面磚', 'F18', 'c'),
+    L('5F', '515', '油漆', 'W5', 'w5'), L('5F', '515', '油漆', 'W6', 'w6'), L('5F', '515', '油漆', 'W6', 'w6柱'), L('1F', '南向立面', '天然石材（立面）', '外牆石材', 'x')];
+  const O = seqBuild(FINISH, locs), room = r => O.rooms.find(x => x.rid === r);
+  const chain = (r, p) => room(r).parts.find(x => x.part === p).steps.map(s => s.items.map(i => i.code).join('+')).join('>');
+  ok(chain('B107', '地坪') === 'M2>F7' && chain('B107', '牆面') === 'M2>W3a', 'B107：地坪 M2 防水 → F7 貼面磚；牆面 M2 → W3a');
+  ok(chain('B202', '地坪') === 'G1>F12>F2', 'B202：G1 隔音墊 → F12 砂漿 → F2 EPOXY');
+  ok(chain('RT01', '地坪') === 'F12>M3>F18', '屋頂平台：F12 砂漿 → M3 防水 → F18');
+  ok(O.rooms.every(r => r.parts.every(p => p.part === '地坪' || p.part === '牆面')), '只列地坪、牆面，不列天花、門窗');
+  const w = room('515').parts.find(x => x.part === '牆面');
+  ok(chain('515', '牆面') === 'W5+W6' && w.steps[0].items[1].refs.length === 2, 'W5、W6 同一步；同代號的牆面與柱位合併');
+  ok(O.skipped.map(l => l.ref).join() === 'c6,d7,x', '天花板、門窗、立面不列');
+  const fp = room('B202').parts[0], st = v => { const t = seqStatus(fp, i => v[i.code] || 0); return [t.done, t.started, t.next.map(i => i.code).join()].join('|'); };
+  ok(st({}) === 'false|false|G1' && st({ G1: 100 }) === 'false|true|F12' && st({ G1: 100, F12: 100, F2: 40 }) === 'false|true|F2' && st({ G1: 100, F12: 100, F2: 100 }) === 'true|true|', '接續項目＝第一個還沒 100% 的步驟；全部 100% 才算完成');
+  const all = () => true, no = () => false;
+  ok(seqRooms('3F', '301306307', all).join() === '301,306,307' && seqRooms('10F', '1003,1006', all).join() === '1003,1006' && seqRooms('11F', '11011104', all).join() === '1101,1104', '輕隔間跨房：逗號遺失也能拆開（10F、11F 四碼）');
+  ok(seqRooms('3F', '317,            317a~317d', all).join() === '317,317a,317b,317c,317d' && seqRooms('1F', '103~105', r => r !== '104').join() === '103,105', '連號展開，略過不存在的房號');
+  ok(seqRooms('1F', '北側', all).length === 0 && seqRooms('代號層', 'F2', no).length === 0 && seqRooms('7F', '718', no).join() === '717/718', '北側外牆、代號層不列；717、718 併為 717/718');
+  ok(new Set(FINISH.map(f => f[0] + '|' + f[1])).size === FINISH.length && FINISH.length === 345, '裝修表 345 間，房號不重複');
+  ok(sIdx('finish.js') > 0 && sIdx('finish.js') < sIdx('app.js') && sIdx('seq.js') > 0 && sIdx('seq.js') < sIdx('app.js') && /data-tab="G"/.test(html), 'index.html 有「房間總覽」分頁，並在 app.js 之前載入 finish.js、seq.js');
+}
+
 console.log('\n全部通過');
