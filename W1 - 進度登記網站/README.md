@@ -50,7 +50,7 @@ W1 - 進度登記網站/
 | 每日同步觸發 | 2026-11-19 已安裝：每天 02:00（台北）執行 `nightlyJob`＝從正式版同步主表＋全部重算；觸發器用「上端」（最新儲存的程式碼） |
 | GitHub Pages | `https://ianyuchuang.github.io/Cao-Nhuyen-quantity/`，來源為 `gh-pages` 分支（只含 `web/` 的檔案＋`.nojekyll`，與 `main` 無共同歷史） |
 
-**更新網頁**：改完 `web/` 後，在 `D:\分層數量` 執行下列指令，把 `web/`（含 `plans/` 房間圖面圖塊）打包成新的 `gh-pages` commit 推上去（用暫存索引檔，不會切換分支、不動工作資料夾與 main 的索引）。`web/plans/` 是 `build.py` 產生的，main 不追蹤（.gitignore），所以要先跑過 build 再發布：
+**更新網頁**：改完 `web/` 後，在 `D:\分層數量` 執行下列指令，把 `web/`（含 `plans/` 房間圖面圖塊）打包成新的 `gh-pages` commit 推上去（用暫存索引檔，不會切換分支、不動工作資料夾與 main 的索引）。`web/plans/` 是 `build.py` 產生的，main 不追蹤（.gitignore），所以要先跑過 build 再發布。改過 `web/` 的 js、css 要先執行 `node "W1 - 進度登記網站/tests/stamp.js"` 更新 `index.html` 的版本號（`?v=`），瀏覽器才不會沿用快取的舊檔（GitHub Pages 快取 10 分鐘）；忘記執行時 `web-test.js` 會失敗：
 
 ```bash
 git fetch origin gh-pages; export GIT_INDEX_FILE="$(mktemp -u)"; git --work-tree="W1 - 進度登記網站/web" add -A -f .; git update-index --add --cacheinfo "100644,$(git hash-object -w --stdin </dev/null),.nojekyll"; C=$(echo "更新進度登記網站" | git commit-tree "$(git write-tree)" -p origin/gh-pages); rm -f "$GIT_INDEX_FILE"; unset GIT_INDEX_FILE; git push origin "$C:refs/heads/gh-pages"

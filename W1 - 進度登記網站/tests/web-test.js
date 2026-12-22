@@ -56,7 +56,8 @@ const connect = /connect-src ([^;]+)/.exec(html)[1].split(/\s+/);
 const gs = connect.filter(x => x.startsWith('https://script.google.com'));
 ok(gs.length === wantUrls.length && gs.every(g => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/$/.test(g)) && wantUrls.every(u => gs.some(g => u.startsWith(g))),
   'CSP connect-src 的 script.google.com 只列 config.js 的部署（API_URL、有填的 IMPROVE_API_URL），各縮到部署路徑（換部署要一起改）');
-const sIdx = f => html.indexOf('<script src="' + f + '"></script>');
+const sIdx = f => html.indexOf('<script src="' + f + '?v=');
+ok(require('./stamp.js').stamp(html) === html && /style\.css\?v=\w{8}"/.test(html) && !/src="[\w-]+\.js"/.test(html), 'index.html 的 js、css 版本號與檔案內容一致（不一致時執行 node tests/stamp.js）');
 ok(sIdx('outbox.js') > 0 && sIdx('plan.js') > 0 && sIdx('outbox.js') < sIdx('app.js') && sIdx('plan.js') < sIdx('app.js'), 'index.html 在 app.js 之前載入 outbox.js、plan.js');
 ok(sIdx('improve.js') > 0 && sIdx('improve.js') < sIdx('app.js') && /data-tab="D"/.test(html) && /id="improve"/.test(html), 'index.html 有「缺失改善」分頁、#improve 面板，並在 app.js 之前載入 improve.js');
 // 2026-12-10 加「勸導單」分頁：ticket-fines.js 要在 ticket.js 之前（ticket.js 建選單時讀 window.TICKET_FINES）
