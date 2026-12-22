@@ -1,7 +1,9 @@
 // 安全衛生勸導罰款單分頁（「工項進度登記」上方分頁「勸導單」）
 //
 // - 後端：跟缺失改善同一支 Apps Script（config.js 的 IMPROVE_API_URL），動作 ticketList／ticketCreate／
-//   ticketPhotos／ticketSetDocNo；資料存「安全衛生勸導單」試算表，照片存不公開的雲端資料夾。
+//   ticketUpdate／ticketVoid／ticketPhotos／ticketSetDocNo；資料存「安全衛生勸導單」試算表，照片存不公開的雲端資料夾。
+// - 修改：清單按「修改」把那張單帶回上方表單（罰單編號不變），儲存時附上舊值給後端比對，別人改過就擋下。
+// - 撤銷：勾選後批次撤銷，不刪資料，罰單編號與文件編號保留並標「已撤銷」；PDF 會壓「已撤銷」字樣，不能再修改。
 // - 罰款項目：ticket-fines.js（window.TICKET_FINES），選了自動帶類別、項次、金額、缺失事項與概述，都可再改。
 // - PDF：在瀏覽器把每張單畫到 A4 畫布（200 dpi），轉 JPEG 後自己組成 PDF（一頁一張圖），
 //   不用外部套件、不用下載中文字型；文字用系統字型（Windows 標楷體／微軟正黑體）。
@@ -13,6 +15,8 @@
   const PROJECT = '高雄軟體園區第二園區第一棟大樓興建統包工程';
   const TITLE = '安全衛生勸導罰款單';
   const SIDES = ['東側', '西側', '南側', '北側'];
+  const VOID = '已撤銷';
+  const MAX_VOID = 200;      // 跟後端 TK.MAX_VOID 一致
   const OTHER = '__other__';   // 廠商下拉「其他（手動輸入）」
   const MAX_PHOTOS = 2;
   const MAX_IMAGE_SIZE = 1600;
@@ -33,7 +37,8 @@
   let autoDocNo = '';       // 文件編號欄目前自動帶入的值（使用者改過就不再覆蓋）
   const selected = new Set();
   const photoCache = {};     // 罰單編號 → [data URL]（剛開的單不用再下載）
-  let formPhotos = [];       // 表單中的照片 data URL
+  let formPhotos = [];       // 表單中的照片：data URL，或 { keep: 原本第幾張, url }（修改時保留的舊照片）
+  let editing = null;        // 修改中的單（開始修改當下的內容，送出時當 expect）
   let logoImg = null;
 
   const $ = id => document.getElementById(id);
@@ -46,6 +51,9 @@
   const isoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const isoToRoc = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? (m[1] - 1911) + '/' + m[2] + '/' + m[3] : ''; };
   const catLabel = c => (!c ? '' : /類$/.test(c) ? c : c + '類');
+  const rocToIso = roc => { const m = /^(\d{2,3})\/(\d{1,2})\/(\d{1,2})$/.exec(roc || ''); return m ? (+m[1] + 1911) + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : ''; };
+  const isVoid = t => t.status === VOID;
+  const photoUrl = p => (typeof p === 'string' ? p : p.url);
   const prefixOf = t => (t.fineNo ? `違反安全衛生規定罰款項目(${catLabel(t.fineCat)}第${Number(t.fineNo)}項)` : '');
 
   /** app.js 切到「勸導單」分頁時呼叫（每次 render 都會呼叫，只在第一次建畫面）。 */
@@ -87,8 +95,8 @@
   function build(root) {
     root.innerHTML = `
     <div class="imp tk">
-      <section class="imp-card">
-        <h2>開立安全衛生勸導罰款單</h2>
+      <section class="imp-card" id="tk-form-card">
+        <h2 id="tk-form-title" tabindex="-1">開立安全衛生勸導罰款單</h2>
         <div id="tk-msg" class="imp-msg" hidden></div>
         <form id="tk-form" novalidate>
           <div class="imp-grid">
@@ -120,6 +128,7 @@
           <div class="imp-row">
             <button type="button" class="btn" id="tk-preview">預覽</button>
             <button type="submit" class="btn pri" id="tk-submit">送出開單</button>
+            <button type="button" class="btn" id="tk-cancel" hidden>取消修改</button>
           </div>
           <div id="tk-preview-box" class="tk-preview" hidden></div>
         </form>
@@ -133,11 +142,12 @@
         </div>
         <p id="tk-info" class="muted"></p>
         <div class="tk-tablewrap"><table class="tk-table">
-          <thead><tr><th><input type="checkbox" id="tk-all" aria-label="全選"></th><th>罰單編號</th><th>發現日期</th><th>廠商</th><th>缺失事項</th><th>金額</th><th>文件編號</th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="tk-all" aria-label="全選"></th><th>罰單編號</th><th>發現日期</th><th>廠商</th><th>缺失事項</th><th>金額</th><th>文件編號</th><th>操作</th></tr></thead>
           <tbody id="tk-rows"></tbody>
         </table></div>
         <div class="imp-row">
           <button type="button" class="btn pri" id="tk-export" disabled>合併輸出 PDF</button>
+          <button type="button" class="btn tk-void" id="tk-void" disabled>批次撤銷</button>
           <span id="tk-export-msg" class="muted"></span>
         </div>
       </section>
@@ -164,8 +174,12 @@
     $('tk-rows').addEventListener('click', e => {
       const b = e.target.closest('[data-tk-docsave]');
       if (b) saveDocNo(b.dataset.tkDocsave);
+      const ed = e.target.closest('[data-tk-edit]');
+      if (ed) startEdit(ed.dataset.tkEdit);
     });
     $('tk-export').addEventListener('click', exportSelected);
+    $('tk-void').addEventListener('click', voidSelected);
+    $('tk-cancel').addEventListener('click', () => { if (!busy && confirm('放棄這次修改？')) { endEdit(); msg(''); } });
     root.querySelectorAll('[data-tk-pick]').forEach(b => b.addEventListener('click', () => $(b.dataset.tkPick).click()));
     $('tk-camera').addEventListener('change', addPhotos);
     $('tk-file').addEventListener('change', addPhotos);
@@ -188,21 +202,25 @@
     if (text && type !== 'info') el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
-  function onFineChange() {
+  /** keep：只更新說明文字，不覆蓋金額、事項、概述（修改舊單帶入時用）。 */
+  function showFine(keep) {
     const no = val('tk-fine');
     const f = fines().find(x => x.no === no);
     const box = $('tk-fine-text');
     if (f) {
       box.textContent = `${catLabel(f.cat)}第 ${Number(f.no)} 項：${f.text}　扣款標準：每${f.unit || '項'} ${money(f.amount)}（同一案場重複違反者，依次倍數罰款，最高可達 3 倍）`;
       box.hidden = false;
-      $('tk-amount').value = f.amount;
-      $('tk-title').value = f.short;
-      $('tk-detail').value = f.text;
+      if (!keep) {
+        $('tk-amount').value = f.amount;
+        $('tk-title').value = f.short;
+        $('tk-detail').value = f.text;
+      }
     } else {
       box.hidden = true;
     }
     $('tk-prefix').textContent = f ? '　' + prefixOf({ fineNo: f.no, fineCat: f.cat }) + '＋以下文字' : '';
   }
+  const onFineChange = () => showFine(false);
 
   function formData() {
     const no = val('tk-fine');
@@ -231,7 +249,8 @@
 
   function setBusy(on) {
     busy = on;
-    ['tk-submit', 'tk-preview', 'tk-export', 'tk-reload'].forEach(id => { if ($(id)) $(id).disabled = on; });
+    ['tk-submit', 'tk-preview', 'tk-export', 'tk-reload', 'tk-cancel', 'tk-void'].forEach(id => { if ($(id)) $(id).disabled = on; });
+    document.querySelectorAll('[data-tk-edit],[data-tk-docsave]').forEach(b => { b.disabled = on || !!(editing && editing.no === (b.dataset.tkEdit || b.dataset.tkDocsave)); });
     if (!on) updateExport();
   }
 
@@ -273,7 +292,7 @@
 
   function renderPhotos() {
     $('tk-photos').innerHTML = formPhotos.length
-      ? formPhotos.map((u, i) => `<figure><img src="${esc(u)}" alt="缺失照片 ${i + 1}"><button type="button" class="btn" data-tk-del="${i}">移除</button></figure>`).join('')
+      ? formPhotos.map((p, i) => `<figure><img src="${esc(photoUrl(p))}" alt="缺失照片 ${i + 1}"><button type="button" class="btn" data-tk-del="${i}">移除</button></figure>`).join('')
       : '<p class="muted">尚未加入照片</p>';
   }
 
@@ -295,7 +314,8 @@
         fillVendors();
         renderList();
         suggestDocNo();
-        $('tk-info').textContent = `共 ${tickets.length} 張・讀取時間 ${r.fetchedAt || ''}`;
+        const nv = tickets.filter(isVoid).length;
+        $('tk-info').textContent = `共 ${tickets.length} 張${nv ? `（含已撤銷 ${nv} 張）` : ''}・讀取時間 ${r.fetchedAt || ''}`;
       } catch (e) {
         $('tk-info').textContent = '讀取失敗：' + errMsg(e) + (loaded ? '（下方是上次讀到的資料）' : '');
       } finally {
@@ -335,7 +355,7 @@
 
   function suggestDocNo() {
     const input = $('tk-docno'), hint = $('tk-docno-hint');
-    if (!input) return;
+    if (!input || editing) return;   // 修改舊單時不動文件編號
     const cur = String(input.value || '').trim().toUpperCase();
     if (cur && cur !== autoDocNo) { hint.textContent = ''; return; }   // 使用者自己填的，不覆蓋
     const next = nextDocNo(tickets);
@@ -375,18 +395,24 @@
   function visible() {
     const m = val('tk-month'), q = val('tk-q').toLowerCase();
     return tickets.filter(t => (!m || String(t.date).indexOf(m + '/') === 0) &&
-      (!q || [t.no, t.vendor, t.title, t.docNo, t.issuer].join(' ').toLowerCase().includes(q)));
+      (!q || [t.no, t.vendor, t.title, t.docNo, t.issuer, t.status].join(' ').toLowerCase().includes(q)));
   }
 
   function renderList() {
     const rows = visible();
-    $('tk-rows').innerHTML = rows.length ? rows.map(t => `<tr>
+    const row = t => {
+      const v = isVoid(t), ed = !!(editing && editing.no === t.no), off = busy || ed ? 'disabled' : '';
+      return `<tr class="${v ? 'tk-voided' : ed ? 'tk-editing' : ''}">
         <td><input type="checkbox" data-tk-sel="${esc(t.no)}" ${selected.has(t.no) ? 'checked' : ''} aria-label="選取 ${esc(t.no)}"></td>
-        <td>${esc(t.no)}</td><td>${esc(t.date)}</td><td>${esc(t.vendor)}</td>
-        <td>${esc(t.title)}${t.photos ? '' : ' <span class="muted">（無照片）</span>'}</td>
-        <td class="num">${money(t.amount)}</td>
-        <td class="tk-doc"><input value="${esc(t.docNo)}" data-tk-doc="${esc(t.no)}" maxlength="30" placeholder="S-19-…" aria-label="${esc(t.no)} 文件編號"><button type="button" class="btn" data-tk-docsave="${esc(t.no)}">存</button></td>
-      </tr>`).join('') : `<tr><td colspan="7" class="muted">${loaded ? '沒有符合的勸導單' : '尚未讀取'}</td></tr>`;
+        <td><span class="tk-x">${esc(t.no)}</span>${v ? ` <span class="imp-badge" title="${esc([t.voidedAt, t.voidedBy].filter(Boolean).join('　'))}">${VOID}</span>` : ''}</td>
+        <td class="tk-x">${esc(t.date)}</td><td class="tk-x">${esc(t.vendor)}</td>
+        <td class="tk-x">${esc(t.title)}${t.photos ? '' : ' <span class="muted">（無照片）</span>'}</td>
+        <td class="num tk-x">${money(t.amount)}</td>
+        <td>${v ? esc(t.docNo) : `<span class="tk-doc"><input value="${esc(t.docNo)}" data-tk-doc="${esc(t.no)}" maxlength="30" placeholder="S-19-…" aria-label="${esc(t.no)} 文件編號" ${ed ? 'disabled' : ''}><button type="button" class="btn" data-tk-docsave="${esc(t.no)}" ${off}>存</button></span>`}</td>
+        <td>${v ? '' : `<button type="button" class="btn" data-tk-edit="${esc(t.no)}" aria-label="修改 ${esc(t.no)}" ${off}>${ed ? '修改中' : '修改'}</button>`}</td>
+      </tr>`;
+    };
+    $('tk-rows').innerHTML = rows.length ? rows.map(row).join('') : `<tr><td colspan="8" class="muted">${loaded ? '沒有符合的勸導單' : '尚未讀取'}</td></tr>`;
     const all = $('tk-all');
     all.checked = rows.length > 0 && rows.every(t => selected.has(t.no));
     all.indeterminate = !all.checked && rows.some(t => selected.has(t.no));
@@ -399,6 +425,131 @@
     if (!b) return;
     b.textContent = n ? `合併輸出 PDF（已選 ${n} 張）` : '合併輸出 PDF';
     b.disabled = busy || !n;
+    const m = voidable().length, vb = $('tk-void');
+    vb.textContent = m ? `批次撤銷（${m} 張）` : '批次撤銷';
+    vb.disabled = busy || !m;
+  }
+
+  /** 已勾選、還沒撤銷的單（含被月份／搜尋篩掉、畫面上看不到的）。 */
+  const voidable = () => tickets.filter(t => selected.has(t.no) && !isVoid(t)).sort((a, b) => (a.no < b.no ? -1 : 1));
+
+  async function voidSelected() {
+    const list = voidable();
+    if (busy || !list.length) return;
+    if (list.length > MAX_VOID) { msg(`一次最多撤銷 ${MAX_VOID} 張，目前勾選 ${list.length} 張。`, 'error'); return; }
+    if (editing && list.some(t => t.no === editing.no)) { msg(`${editing.no} 正在修改中，請先儲存或取消修改再撤銷。`, 'error'); return; }
+    const lines = list.slice(0, 15).map(t => [t.no, t.docNo, t.vendor, t.title].filter(Boolean).join('｜'));
+    if (list.length > 15) lines.push(`…另有 ${list.length - 15} 張`);
+    if (!confirm(`確定撤銷以下 ${list.length} 張勸導單？\n${lines.join('\n')}\n\n編號會保留並標示「已撤銷」，撤銷後不能再修改。`)) return;
+    setBusy(true);
+    try {
+      msg('正在撤銷…', 'info');
+      const r = await call('ticketVoid', { nos: list.map(t => t.no) });
+      const asked = new Set(list.map(t => t.no)), done = new Set(r.voided || []);
+      tickets.forEach(t => {
+        if (done.has(t.no)) { t.status = VOID; t.voidedAt = r.voidedAt; t.voidedBy = r.voidedBy; }
+        if (asked.has(t.no)) selected.delete(t.no);
+      });
+      msg(`已撤銷 ${done.size} 張，編號保留。` + (r.skipped ? `另有 ${r.skipped} 張先前已被撤銷。` : ''), 'ok');
+      loadList();
+    } catch (e) {
+      msg('撤銷失敗：' + errMsg(e) + (e.ambiguous ? '（可能已撤銷，請先按「重新整理」確認）' : ''), 'error');
+    } finally {
+      setBusy(false);
+      renderList();
+    }
+  }
+
+  /* ---------------------------------------------------------------- 修改 */
+
+  /** 表單裡有還沒送出的內容（日期、廠商、開單人員是沿用值，不算）。 */
+  const formDirty = () => !!(val('tk-fine') || val('tk-title') || val('tk-detail') || val('tk-amount') || formPhotos.length);
+
+  async function startEdit(no) {
+    const t = tickets.find(x => x.no === no);
+    if (busy || !t || isVoid(t)) return;
+    if ((editing || formDirty()) && !confirm('上方表單有尚未送出的內容，要放棄並改為修改 ' + no + ' 嗎？')) return;
+    setBusy(true);
+    let urls = [];
+    try {
+      if (t.photos) {
+        msg('正在讀取 ' + no + ' 的照片…', 'info');
+        const r = await call('ticketPhotos', { nos: [no] });
+        urls = (r.photos && r.photos[no]) || [];
+        if (urls.length !== t.photos) throw new Error('照片張數跟清單不同，請按「重新整理」後再試。');
+      }
+    } catch (e) {
+      msg('無法開始修改：' + errMsg(e), 'error');
+      setBusy(false);
+      return;
+    }
+    editing = Object.assign({}, t);
+    $('tk-date').value = rocToIso(t.date);
+    fillVendors(t.vendor);
+    $('tk-fine').value = fines().some(f => f.no === t.fineNo) ? t.fineNo : 'other';
+    showFine(true);
+    $('tk-amount').value = t.amount;
+    $('tk-title').value = t.title;
+    $('tk-detail').value = t.detail;
+    $('tk-issuer').value = t.issuer;
+    $('tk-fix').value = t.fixDate;
+    $('tk-floor').value = t.floor;
+    (document.querySelector(`input[name="tk-side"][value="${CSS.escape(t.side || '')}"]`) || document.querySelector('input[name="tk-side"][value=""]')).checked = true;
+    $('tk-docno').value = t.docNo; autoDocNo = '';
+    $('tk-docno-hint').textContent = '';
+    formPhotos = urls.map((url, keep) => ({ keep, url }));
+    renderPhotos();
+    formMode();
+    setBusy(false);
+    renderList();
+    msg('');
+    $('tk-form-card').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    $('tk-form-title').focus({ preventScroll: true });
+  }
+
+  function formMode() {
+    $('tk-form-title').textContent = editing ? '修改勸導單 ' + editing.no : '開立安全衛生勸導罰款單';
+    $('tk-submit').textContent = editing ? '儲存修改' : '送出開單';
+    $('tk-cancel').hidden = !editing;
+    $('tk-form-card').classList.toggle('tk-editing-card', !!editing);
+    $('tk-preview-box').hidden = true; $('tk-preview-box').innerHTML = '';
+  }
+
+  /** 結束修改，表單回到開新單。 */
+  function endEdit() {
+    editing = null;
+    clearForm();
+    $('tk-date').value = isoToday();
+    $('tk-fix').value = '即日改善';
+    $('tk-issuer').value = ctx.userName || '';
+    fillVendors('');
+    formMode();
+    renderList();
+  }
+
+  async function saveEdit(d) {
+    const no = editing.no;
+    if (!confirm(`確定儲存 ${no} 的修改？\n${d.vendor}｜${d.title}｜${money(d.amount)}`)) return;
+    setBusy(true);
+    try {
+      msg('正在儲存修改，請勿關閉網頁…', 'info');
+      const expect = {};
+      ['date', 'vendor', 'amount', 'fineNo', 'fineCat', 'title', 'detail', 'issuer', 'fixDate', 'side', 'floor',
+        'docNo', 'photos', 'status', 'updatedAt'].forEach(k => { expect[k] = editing[k]; });
+      const r = await call('ticketUpdate', Object.assign({}, d, {
+        no, amount: Number(d.amount), expect, photos: formPhotos.map(p => (typeof p === 'string' ? p : p.keep))
+      }));
+      delete photoCache[no];   // 下次輸出 PDF 重新讀
+      if (r.ticket) tickets = tickets.map(x => (x.no === no ? r.ticket : x));
+      if (r.ticket && !vendorList.includes(r.ticket.vendor)) vendorList = vendorList.concat(r.ticket.vendor).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+      fillMonths();
+      endEdit();
+      msg(r.changed ? `${no} 已修改。` : `${no} 內容沒有變動。`, 'ok');
+    } catch (err) {
+      msg('修改失敗：' + errMsg(err) + (err.ambiguous ? '（可能已儲存，請先按「重新整理」確認）' : ''), 'error');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function saveDocNo(no) {
@@ -428,6 +579,7 @@
     if (busy) return;
     let d;
     try { d = formData(); checkForm(d); } catch (err) { msg(errMsg(err), 'error'); return; }
+    if (editing) return saveEdit(d);
     if (!confirm(`確定開立勸導單？\n${d.vendor}｜${d.title}｜${money(d.amount)}\n送出後系統自動配罰單編號。`)) return;
     setBusy(true);
     let sent = false;
@@ -446,12 +598,7 @@
         fillMonths(); fillVendors(t.vendor); renderList();
       }
       // 保留日期、廠商、開單人員（常連續開同一家），其餘清空
-      ['tk-title', 'tk-detail', 'tk-floor', 'tk-docno', 'tk-amount'].forEach(id => { $(id).value = ''; });
-      autoDocNo = ''; suggestDocNo();
-      $('tk-fine').value = ''; onFineChange();
-      document.querySelector('input[name="tk-side"][value=""]').checked = true;
-      formPhotos = []; renderPhotos();
-      $('tk-preview-box').hidden = true; $('tk-preview-box').innerHTML = '';
+      clearForm();
       msg(`已開立 ${t ? t.no : ''}，已在下方清單勾選，可直接按「合併輸出 PDF」。`, 'ok');
     } catch (err) {
       msg('開單失敗：' + errMsg(err) + (sent && err.ambiguous ? '（可能已開立，請先按「重新整理」確認，避免重複開單）' : ''), 'error');
@@ -459,6 +606,15 @@
     } finally {
       setBusy(false);
     }
+  }
+
+  function clearForm() {
+    ['tk-title', 'tk-detail', 'tk-floor', 'tk-docno', 'tk-amount'].forEach(id => { $(id).value = ''; });
+    autoDocNo = ''; suggestDocNo();
+    $('tk-fine').value = ''; onFineChange();
+    document.querySelector('input[name="tk-side"][value=""]').checked = true;
+    formPhotos = []; renderPhotos();
+    $('tk-preview-box').hidden = true; $('tk-preview-box').innerHTML = '';
   }
 
   async function call(action, data) {
@@ -491,10 +647,10 @@
     try { d = formData(); checkForm(d); } catch (err) { msg(errMsg(err), 'error'); return; }
     setBusy(true);
     try {
-      const t = Object.assign({}, d, { no: '（送出後編號）', date: isoToRoc(d.date), amount: Number(d.amount) });
-      const canvas = await renderTicket(t, await loadImages(formPhotos));
+      const t = Object.assign({}, d, { no: editing ? editing.no : '（送出後編號）', date: isoToRoc(d.date), amount: Number(d.amount) });
+      const canvas = await renderTicket(t, await loadImages(formPhotos.map(photoUrl)));
       const box = $('tk-preview-box');
-      box.innerHTML = `<p class="muted">預覽（尚未開單；罰單編號送出後才會配發）</p><img alt="勸導單預覽" src="${canvas.toDataURL('image/jpeg', 0.8)}">`;
+      box.innerHTML = `<p class="muted">${editing ? '預覽（修改尚未儲存）' : '預覽（尚未開單；罰單編號送出後才會配發）'}</p><img alt="勸導單預覽" src="${canvas.toDataURL('image/jpeg', 0.8)}">`;
       box.hidden = false;
       box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (err) {
@@ -539,7 +695,7 @@
 
   function fileName(t) {
     const clean = s => String(s || '').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim();
-    return [TITLE, t.date.replace(/\//g, '.'), t.no, clean(t.vendor), clean(t.title)].join('--') + (t.docNo ? `--（${clean(t.docNo)}）` : '') + '.pdf';
+    return [TITLE, t.date.replace(/\//g, '.'), t.no, clean(t.vendor), clean(t.title)].join('--') + (isVoid(t) ? '--' + VOID : '') + (t.docNo ? `--（${clean(t.docNo)}）` : '') + '.pdf';
   }
 
   function download(bytes, name) {
@@ -695,6 +851,16 @@
     text('工地主任：', 15, y, { size: 13, fam: KAI });
     text('職安人員：', 76, y, { size: 13, fam: KAI });
     text('廠　　商：', 137, y, { size: 13, fam: KAI });
+
+    // 已撤銷：整頁斜壓半透明紅字（不遮住內容與編號）
+    if (isVoid(t)) {
+      g.save();
+      g.translate(PAGE_MM[0] / 2, PAGE_MM[1] / 2); g.rotate(-Math.PI / 6);
+      g.globalAlpha = 0.35; g.strokeStyle = RED; g.lineWidth = 2;
+      g.strokeRect(-72, -24, 144, 48);
+      text(VOID, 0, 0, { size: 110, fam: KAI, bold: true, align: 'center', color: RED });
+      g.restore();
+    }
     return c;
   }
 

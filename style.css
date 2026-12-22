@@ -255,6 +255,10 @@ dialog .list div{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;paddin
 .tk-table th{position:sticky;top:0;background:var(--paper,#fff)}
 .tk-table td.num{text-align:right}
 .tk-doc{display:flex;gap:.3rem}
+.tk-voided .tk-x{color:var(--muted);text-decoration:line-through}
+.tk-editing td{background:var(--amber-soft)}
+.tk-editing-card{border-color:var(--amber)}
+.tk-void:not(:disabled){border-color:var(--bad);color:var(--bad)}
 .tk-doc input{width:7.5rem}
 .tk-table input[type=checkbox]{width:1.1rem;height:1.1rem}
 @media (max-width:640px){.tk-table{font-size:.8rem}.tk-photos img{max-width:42vw}}
