@@ -9,6 +9,13 @@
 var SEQ_PARTS = ['地坪', '牆面', '天花', '鋁窗', '防火門'];
 var SEQ_FLAT = { '鋁窗': 1, '防火門': 1 }; // 沒有施工順序的部位
 
+/** 網站沒有登記項目的代號 → 名稱（裝修表 A1-51「02 室內裝修材料編號」）。F17 材料編號表沒有列，只顯示代號。 */
+var SEQ_NAMES = {
+  W21: '黑鏡', W22: '美耐板', W23: '木紋塗裝板', B3: '不銹鋼踢腳', M2: '防水',
+  C1: '同雨遮材料', C4: '平頂油漆', C6: '明架矽酸鈣板天花', C11: '金屬鋁包版', C16: '暗架窗簾盒'
+};
+function seqName(code) { return SEQ_NAMES[code] ? code + ' ' + SEQ_NAMES[code] : code; }
+
 /** 位置標示的房號 → 裝修表房號（多間合併、分區、從別間面向本間的牆） */
 var SEQ_ALIAS = {
   '1F|121+121b+121c': ['121', '121b', '121c'],
@@ -143,4 +150,4 @@ function seqStatus(part, pctOf) {
   });
   return { done: part.steps.length > 0 && !next.length, started: started, next: next };
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { SEQ_FLAT: SEQ_FLAT, seqRooms: seqRooms, seqSteps: seqSteps, seqBuild: seqBuild, seqStatus: seqStatus };
+if (typeof module !== 'undefined' && module.exports) module.exports = { SEQ_FLAT: SEQ_FLAT, seqName: seqName, seqRooms: seqRooms, seqSteps: seqSteps, seqBuild: seqBuild, seqStatus: seqStatus };

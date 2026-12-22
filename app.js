@@ -716,7 +716,7 @@
       return { n: P.length, done, st: !P.length ? 'none' : done === P.length ? 'done' : P.some(p => p.started) ? 'doing' : 'todo' };
     };
     // 有搜尋字就找全部樓層（房號不會重複，不用先切樓層）
-    const base = O.rooms.filter(r => q ? (r.rid + ' ' + r.nm + ' ' + r.parts.map(p => p.steps.map(x => x.items.map(i => i.code + i.name + (i.color ? ' ' + i.color.m + i.color.f : '') + (i.spec ? ' ' + i.spec : '')).join(' ')).join(' ') + ' ' + p.none.join(' ')).join(' ')).toLowerCase().includes(q) : s.fl === '全部' || r.fl === s.fl)
+    const base = O.rooms.filter(r => q ? (r.rid + ' ' + r.nm + ' ' + r.parts.map(p => p.steps.map(x => x.items.map(i => i.code + i.name + (i.color ? ' ' + i.color.m + i.color.f : '') + (i.spec ? ' ' + i.spec : '')).join(' ')).join(' ') + ' ' + p.none.map(seqName).join(' ')).join(' ')).toLowerCase().includes(q) : s.fl === '全部' || r.fl === s.fl)
       .map(r => ({ r, x: state(r) }));
     const cnt = k => base.filter(b => b.x.st === k).length;
     const list = base.filter(b => !s.st || b.x.st === s.st);
@@ -728,7 +728,7 @@
         return `<button type="button" class="rv-i ${v >= 99.995 ? 'done' : !flat && t.next.includes(it) ? 'next' : ''}" data-g="go" data-li="${li == null ? it.refs[0] : li}" title="到登記畫面">${v >= 99.995 ? '✓ ' : ''}${seqLabel(it)}${flat ? `${it.refs.length} 樘` : ''}<small>${fp(v)}</small>${it.spec ? `<span class="rv-m">${esc(it.spec)}</span>` : ''}${it.color ? `<span class="rv-m" title="色彩計畫第 ${esc(it.color.p)} 張">${esc(it.color.m)}${it.color.f ? `<i>${it.color.f}</i>` : ''}</span>` : ''}</button>`;
       }).join('')).join('<span class="rv-a" aria-label="接著">›</span>');
       const refs = flat ? [].concat(...p.steps[0].items.map(i => i.refs)) : [];
-      const none = p.none.length ? `<span class="rv-x" title="裝修表有列，網站沒有這個登記項目">${esc(p.none.join('、'))} 無登記項目</span>` : '';
+      const none = p.none.length ? `<span class="rv-x" title="裝修表有列，網站沒有這個登記項目">${esc(p.none.map(seqName).join('、'))}（無登記項目）</span>` : '';
       const next = !p.steps.length ? '' : t.done ? '<span class="rv-ok">✓ 100%</span>' : flat ? `<span class="muted">完成</span> ${refs.filter(l => val(l) >= 99.995).length} / ${refs.length} 樘` : `<span class="muted">${t.started ? '接續' : '先做'}</span> ${t.next.map(seqLabel).join('、')}`;
       return `<div class="rv-p"><span class="rv-l">${p.part}</span><div class="rv-c">${chain}${none}</div><div class="rv-n">${next}</div></div>`;
     };
