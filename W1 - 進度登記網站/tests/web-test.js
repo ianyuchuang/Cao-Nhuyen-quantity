@@ -84,17 +84,19 @@ ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') &&
   const L = (fl, rid, cat, code, ref) => ({ fl, rid, nm: '', cat, code, ref });
   const locs = [L('B1F', 'B107', '貼面磚', 'F7', 'f7'), L('B1F', 'B107', '貼面磚', 'W3a', 'w3a'), L('B1F', 'B107', '防水', 'M2', 'm2'), L('B1F', 'B107', '天花板', 'C6', 'c6'),
     L('B2F', 'B202', '地坪（EPOXY）', 'F2', 'f2'), L('B2F', 'B202', '泥作', 'F12', 'f12'), L('B2F', 'B202', '隔音墊', 'G1', 'g1'),
-    L('B2F', 'B202', '門窗', 'D7', 'd7'), L('屋突層', 'RT01', '泥作', 'F12', 'a'), L('屋突層', 'RT01', '防水', 'M3', 'b'), L('屋突層', 'RT01', '貼面磚', 'F18', 'c'),
+    Object.assign(L('B2F', 'B202', '門窗', 'D7', 'd7'), { full: 'D7 鋼板門60A 180*220cm' }), Object.assign(L('B2F', 'B202', '門窗', 'D7', 'd7b'), { full: 'D7 鋼板門60A 180*220cm' }), Object.assign(L('B2F', 'B202', '門窗', 'SD3', 'sd3'), { full: '鐵捲門，SD3 防火電動捲門-60B' }), Object.assign(L('B2F', 'B202', '門窗', 'D10', 'd10'), { full: 'D10 鋼板門 70*180cm' }), Object.assign(L('B2F', 'B202', '門窗', 'D54', 'd54'), { full: 'D54 蜂巢推門 90*220cm' }), Object.assign(L('B2F', 'B202', '門窗', 'W50', 'w50'), { full: 'W50 鋁百葉窗(附防火閘門及防蟲網) 65*65' }),
+    L('屋突層', 'R103', '油漆', 'C3版', 'c3'), L('1F', '122', '天花板', 'C6', 'c6b'), L('1F', '122', '天花板', '補強', 'bq'), L('屋突層', 'RT01', '泥作', 'F12', 'a'), L('屋突層', 'RT01', '防水', 'M3', 'b'), L('屋突層', 'RT01', '貼面磚', 'F18', 'c'),
     L('5F', '515', '油漆', 'W5', 'w5'), L('5F', '515', '油漆', 'W6', 'w6'), L('5F', '515', '油漆', 'W6', 'w6柱'), L('1F', '南向立面', '天然石材（立面）', '外牆石材', 'x')];
   const O = seqBuild(FINISH, locs), room = r => O.rooms.find(x => x.rid === r);
   const chain = (r, p) => room(r).parts.find(x => x.part === p).steps.map(s => s.items.map(i => i.code).join('+')).join('>');
   ok(chain('B107', '地坪') === 'M2>F7' && chain('B107', '牆面') === 'M2>W3a', 'B107：地坪 M2 防水 → F7 貼面磚；牆面 M2 → W3a');
   ok(chain('B202', '地坪') === 'G1>F12>F2', 'B202：G1 隔音墊 → F12 砂漿 → F2 EPOXY');
   ok(chain('RT01', '地坪') === 'F12>M3>F18', '屋頂平台：F12 砂漿 → M3 防水 → F18');
-  ok(O.rooms.every(r => r.parts.every(p => p.part === '地坪' || p.part === '牆面')), '只列地坪、牆面，不列天花、門窗');
+  ok(chain('B107', '天花') === 'C6' && chain('122', '天花') === '補強>C6' && chain('R103', '天花') === 'C3', '天花：平頂油漆 → 補強 → 天花板');
+  ok(chain('B202', '防火門') === 'D7+SD3' && room('B202').parts.find(x => x.part === '防火門').steps[0].items[0].refs.length === 2 && chain('B202', '鋁窗') === 'W50', '鋁窗、防火門各一列，每個型號一格、同型號合併樘數；百葉窗歸鋁窗');
   const w = room('515').parts.find(x => x.part === '牆面');
   ok(chain('515', '牆面') === 'W5+W6' && w.steps[0].items[1].refs.length === 2, 'W5、W6 同一步；同代號的牆面與柱位合併');
-  ok(O.skipped.map(l => l.ref).join() === 'c6,d7,x', '天花板、門窗、立面不列');
+  ok(O.skipped.map(l => l.ref).join() === 'd10,d54,x', '無防火時效的鋼板門、蜂巢推門、立面不列');
   const fp = room('B202').parts[0], st = v => { const t = seqStatus(fp, i => v[i.code] || 0); return [t.done, t.started, t.next.map(i => i.code).join()].join('|'); };
   ok(st({}) === 'false|false|G1' && st({ G1: 100 }) === 'false|true|F12' && st({ G1: 100, F12: 100, F2: 40 }) === 'false|true|F2' && st({ G1: 100, F12: 100, F2: 100 }) === 'true|true|', '接續項目＝第一個還沒 100% 的步驟；全部 100% 才算完成');
   const all = () => true, no = () => false;
@@ -108,7 +110,7 @@ ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') &&
   const c = (fl, rid, code) => { const f = FINISH.find(x => x[0] === fl && x[1] === rid), r = colorOf(fl, rid, f[2], code); return r ? r.m + r.f : ''; };
   ok(c('B1F', 'B107', 'F7') === 'Y86F3' && c('B1F', 'B107', 'W3a') === 'SY3373、Y36R1' && c('4F', '415', 'F6') === 'Y680A2' && c('4F', '415', 'W6') === '55048 豪灰', '型號：B107、4F 辦公室（W6 同 W5）');
   ok(c('1F', '120', 'F13') === '松柏灰（亮面）' && c('5F', '508', 'F6') === 'PP8010' && c('5F', '522', 'W10') === '行雲流水（亮面）、松柏灰（亮面）', '型號：石材與梯廳、走廊');
-  ok(c('3F', '313', 'F9') === 'Y299F2待確認' && c('3F', '328', 'F6') === 'Y680A2推定' && c('1F', '119', 'F16') === '' && c('1F', '102', 'B2') === '', '型號：推定、待確認有標示；色彩計畫沒有的留空');
+  ok(c('3F', '313', 'F9') === 'Y299F2' && c('B1F', 'B105', 'W4') === '55048 豪灰' && c('1F', '121', 'W8') === '松柏灰（亮面）' && c('3F', '328', 'F6') === 'Y680A2推定' && c('1F', '119', 'F16') === '' && c('1F', '102', 'B2') === '', '型號：已確認的拿掉標記、未回覆的仍標推定；色彩計畫沒有的留空');
   const has = f => (f[3] + '+' + f[4] + '+' + f[6]).split('+'), orphan = [];
   COLOR_RULES.forEach(r => Object.keys(r[2]).forEach(k => { if (!FINISH.some(f => has(f).includes(k) && (colorOf(f[0], f[1], f[2], k) || {}).p === r[3])) orphan.push(r[0] + r[1] + k); }));
   // 例外：大廳 121 的 W5 在油漆計算表有、裝修表沒列
