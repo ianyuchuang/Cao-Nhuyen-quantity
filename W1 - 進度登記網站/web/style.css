@@ -161,7 +161,10 @@ td.n,th.n{text-align:right;font-family:var(--mono);white-space:nowrap}
 .hm table{font-size:.76rem}
 .hm th,.hm td{padding:0;border:0}
 .hm th{background:none;padding:3px 4px;font-family:var(--mono);font-size:.7rem;text-align:center}
-.hm th.rh{text-align:left;padding-right:10px;font-family:var(--font);white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;position:sticky;left:0;background:var(--paper);z-index:1}
+.hm th.rh{text-align:left;padding-right:10px;font-family:var(--font);position:sticky;left:0;background:var(--paper);z-index:1}
+.hm .rhn{display:flex;width:320px;white-space:normal;overflow-wrap:anywhere;font-weight:400;line-height:1.4}
+.hm .rhn .code{flex:0 0 auto}
+@media (max-width:640px){.hm .rhn{width:150px;display:block}}
 .hm td button{all:unset;box-sizing:border-box;display:block;width:46px;height:28px;margin:1px;text-align:center;line-height:28px;font-family:var(--mono);font-size:.7rem;cursor:pointer}
 .hm td button:hover,.hm td button:focus-visible{outline:2px solid var(--amber);outline-offset:-1px}
 .hm td .na{display:block;width:46px;height:28px;margin:1px;background:repeating-linear-gradient(45deg,transparent 0 4px,var(--line2) 4px 5px)}
