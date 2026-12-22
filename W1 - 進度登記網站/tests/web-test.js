@@ -103,6 +103,17 @@ ok(sIdx('ticket-fines.js') > 0 && sIdx('ticket-fines.js') < sIdx('ticket.js') &&
   ok(seqRooms('1F', '北側', all).length === 0 && seqRooms('代號層', 'F2', no).length === 0 && seqRooms('7F', '718', no).join() === '717/718', '北側外牆、代號層不列；717、718 併為 717/718');
   ok(new Set(FINISH.map(f => f[0] + '|' + f[1])).size === FINISH.length && FINISH.length === 345, '裝修表 345 間，房號不重複');
   ok(sIdx('finish.js') > 0 && sIdx('finish.js') < sIdx('app.js') && sIdx('seq.js') > 0 && sIdx('seq.js') < sIdx('app.js') && /data-tab="G"/.test(html), 'index.html 有「房間總覽」分頁，並在 app.js 之前載入 finish.js、seq.js');
+  // 色彩計畫型號（web/color.js）
+  const { colorOf, COLOR_RULES } = require('../web/color.js');
+  const c = (fl, rid, code) => { const f = FINISH.find(x => x[0] === fl && x[1] === rid), r = colorOf(fl, rid, f[2], code); return r ? r.m + r.f : ''; };
+  ok(c('B1F', 'B107', 'F7') === 'Y86F3' && c('B1F', 'B107', 'W3a') === 'SY3373、Y36R1' && c('4F', '415', 'F6') === 'Y680A2' && c('4F', '415', 'W6') === '55048 豪灰', '型號：B107、4F 辦公室（W6 同 W5）');
+  ok(c('1F', '120', 'F13') === '松柏灰（亮面）' && c('5F', '508', 'F6') === 'PP8010' && c('5F', '522', 'W10') === '行雲流水（亮面）、松柏灰（亮面）', '型號：石材與梯廳、走廊');
+  ok(c('3F', '313', 'F9') === 'Y299F2待確認' && c('3F', '328', 'F6') === 'Y680A2推定' && c('1F', '119', 'F16') === '' && c('1F', '102', 'B2') === '', '型號：推定、待確認有標示；色彩計畫沒有的留空');
+  const has = f => (f[3] + '+' + f[4] + '+' + f[6]).split('+'), orphan = [];
+  COLOR_RULES.forEach(r => Object.keys(r[2]).forEach(k => { if (!FINISH.some(f => has(f).includes(k) && (colorOf(f[0], f[1], f[2], k) || {}).p === r[3])) orphan.push(r[0] + r[1] + k); }));
+  // 例外：大廳 121 的 W5 在油漆計算表有、裝修表沒列
+  ok(orphan.join() === '1F121W5', '每條型號規則、每個代號都對得到裝修表房間（例外只有 121 的 W5）');
+  ok(sIdx('color.js') > 0 && sIdx('color.js') < sIdx('app.js'), 'index.html 在 app.js 之前載入 color.js');
 }
 
 console.log('\n全部通過');

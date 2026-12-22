@@ -271,20 +271,44 @@ dialog .list div{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;paddin
 .pg .tools input{font:inherit;font-size:.88rem;flex:1 1 230px;max-width:340px;padding:6px 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink)}
 .rv-f{margin:0;padding:8px 14px;font-size:.9rem;background:var(--bg);border-bottom:1px solid var(--line2)}
 .rv{padding:12px 14px;border-bottom:1px solid var(--line);display:grid;gap:6px}
-.rv-h{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.rv-h{display:flex;gap:10px;align-items:center}
+.rv-h>span:first-child{flex:1;min-width:0}
+.rv-plan{font:inherit;font-size:.76rem;min-height:32px;padding:3px 10px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);cursor:pointer;white-space:nowrap}
+.rv-plan:hover{border-color:var(--accent)}
+/* 檢視圖面：底部彈窗 */
+.noscroll{overflow:hidden}
+.psheet{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:960px;max-height:90vh;max-height:90dvh;border:0;border-radius:0;background:none;overflow:hidden}
+.ps-in{display:flex;flex-direction:column;max-height:90vh;max-height:90dvh;background:var(--paper);border-radius:14px 14px 0 0;overflow:hidden}
+.psheet[open]{animation:ps-up .2s ease}
+@keyframes ps-up{from{transform:translateY(28%)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.psheet[open]{animation:none}}
+.ps-hd{position:relative;display:flex;gap:10px;align-items:center;padding:16px 14px 10px;border-bottom:1px solid var(--line);cursor:grab;touch-action:none;user-select:none}
+.ps-grab{position:absolute;top:6px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:9px;background:var(--line)}
+.ps-hd span{flex:1;min-width:0}
+.ps-hd b{display:block;font-size:.95rem}
+.ps-hd small{color:var(--muted);font-size:.74rem}
+.ps-hd button{border:0;border-radius:50%;width:36px;height:36px;background:var(--bg);color:var(--ink);font-size:.95rem;cursor:pointer}
+.ps-bd{overflow-y:auto;overscroll-behavior:contain;padding-bottom:env(safe-area-inset-bottom)}
+.ps-bd .flchips{padding:12px 14px 0}
+.ps-bd .flchips button{min-height:34px;align-content:center}
+.ps-bd .plan-tog{min-height:34px;padding:3px 14px}
+.ps-bd .plan-svg{max-height:62vh}
 .rv-s{font-size:.76rem;color:var(--muted);white-space:nowrap}
 .rv-s.done,.rv-ok{color:var(--ok);font-weight:600}
 .rv-s.doing{color:var(--accent)}
 .rv-p{display:grid;grid-template-columns:2.6em minmax(0,1fr) 220px;gap:10px;align-items:center;font-size:.82rem}
 .rv-l{color:var(--muted)}
 .rv-c{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.rv-i{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:4px;padding:3px 8px;min-height:32px;cursor:pointer;white-space:nowrap}
+.rv-i{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:4px;padding:3px 8px;min-height:32px;cursor:pointer;white-space:nowrap;text-align:left}
 .rv-i:hover{border-color:var(--accent)}
 .rv-i b,.rv-n b{margin-right:3px}
 .rv-i small{margin-left:6px;font-family:var(--mono);color:var(--muted)}
 .rv-i.done{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
 .rv-i.done small{color:inherit}
 .rv-i.next{background:var(--accent-soft);border-color:var(--accent)}
+.rv-m{display:block;font-size:.74rem;color:var(--muted);text-align:left;white-space:normal}
+.rv-i.done .rv-m{color:inherit}
+.rv-m i{font-style:normal;color:var(--warn,#b45309);margin-left:5px}
 .rv-a{color:var(--muted);padding:0 3px}
 .rv-x{font-size:.74rem;color:var(--muted);margin-left:4px}
 @media (max-width:640px){

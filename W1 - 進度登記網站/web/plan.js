@@ -80,5 +80,8 @@
     return '<div class="plan"><div class="plan-h"><span>分層數量圖・' + esc(cap) + '</span>' + tog + '</div>' + svg(e) + '</div>';
   }
   function toggle(key) { whole[key] = !whole[key]; }
-  window.Plan = { html: html, toggle: toggle, load: load };
+  /** 房間總覽的彈窗用：這個位置在圖上的範圍（沒有就 null）；索引要先載入 */
+  function roomOnPlan(key) { return window.PLANS.rooms[key] || window.PLANS.rooms[demo(key)] || null; }
+  function reset(key) { delete whole[key]; }
+  window.Plan = { html: html, toggle: toggle, load: load, roomOnPlan: roomOnPlan, reset: reset };
 })();
