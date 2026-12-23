@@ -1,6 +1,6 @@
 """W3／W3a 牆面磁磚面積統計及 30×60 磚片數（含損耗）。
 來源：磁磚數量/貼面磚_數量計算表.xlsx「計算式」工作表 W3a、W3 段（W3 已含 UT 牆頂面）。
-輸出：磁磚數量/W3_W3a_磁磚面積及片數.xlsx（全部用公式，參數可改）。
+輸出：ZZ - 參考資料/Claude生成資料/W3_W3a_磁磚面積及片數.xlsx（全部用公式，參數可改）。
 """
 import re, sys, math, openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
@@ -8,7 +8,7 @@ from openpyxl.utils import get_column_letter as L
 
 sys.stdout.reconfigure(encoding='utf-8')
 SRC = r'D:\分層數量\磁磚數量\貼面磚_數量計算表.xlsx'
-OUT = r'D:\分層數量\磁磚數量\W3_W3a_磁磚面積及片數.xlsx'
+OUT = r'D:\分層數量\ZZ - 參考資料\Claude生成資料\W3_W3a_磁磚面積及片數.xlsx'
 FLOORS = ['B3F', 'B2F', 'B1F', '1F', '2F', '3F', '4F', '5F', '6F', '7F', '8F', '9F', '10F', '11F', '屋突層']
 
 src = openpyxl.load_workbook(SRC)['計算式']
