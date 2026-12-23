@@ -95,6 +95,7 @@ def main():
             pending.append((p, c, f)); continue
         g = load_gray(p); H, W = g.shape
         C = circles(g)
+        if f == 'RF2': C = C[C[:, 1] < H * 0.56]   # A2-19 上下兩張平面（屋突貳層、屋頂頂層）軸線標號相同，只用上面的屋突貳層
         fx = fit_axis(C, G[f]['X'], 'X', H, W); fy = fit_axis(C, G[f]['Y'], 'Y', H, W)
         ok = fx and fy and fx['n'] >= 3 and fy['n'] >= 3 and abs(fx['a'] / abs(fy['a']) - 1) < 0.03
         print(p, len(C), fx and (fx['n'], fx['labels'], round(fx['a'], 4), round(fx['rms'], 1)), fy and (fy['n'], fy['labels'], round(fy['a'], 4), round(fy['rms'], 1)), 'OK' if ok else 'FAIL')
@@ -104,7 +105,7 @@ def main():
         else:
             pending.append((p, c, f))
     for p, c, f in pending:
-        refs = [q for q, t in out.items() if t['fl'] == f and not t['how'].startswith('DWG') and not t['how'].startswith('SIFT') and '立面石材' not in q]
+        refs = [q for q, t in out.items() if t['fl'] == f and os.path.exists(q) and not t['how'].startswith('DWG') and not t['how'].startswith('SIFT') and '立面石材' not in q]
         g = load_gray(p); best = None
         for q in refs[:4]:
             M, n = sift_to(g, load_gray(q))
@@ -119,6 +120,7 @@ def main():
         out[p] = {'ax': t['ax'] / sc, 'bx': (t['bx'] - M[0, 2]) / sc, 'ay': t['ay'] / sc, 'by': (t['by'] - M[1, 2]) / sc,
                   'how': f'SIFT→{q.split("/")[-3] if False else os.path.relpath(q, ROOT)} 內點{n} 旋轉{rot:.2f}°', 'fl': f, 'gx': t['gx'], 'gy': t['gy']}
         print('SIFT', p, n, round(rot, 3), round(sc, 4))
+    out = {p.replace('_實際數量_牆面.png', '_實際數量.png'): v for p, v in out.items()}   # 油漆拆牆面／柱位圖：校正記在原檔名，build.py 再套到兩張圖
     json.dump(out, open(WORK + 'calib.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 
 if __name__ == '__main__':
