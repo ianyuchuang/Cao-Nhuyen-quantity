@@ -2,6 +2,7 @@
 # 讀 _拆柱牆前備份/ 的兩個 xlsx（W5+W6 合併、W11、B2砂漿、B2批土 的牆＋柱合在一列），
 # 把這五項拆成「牆面」「柱位包覆」兩列，重新寫出 油漆_數量計算表.xlsx、油漆_分層數量表.xlsx。
 # W4 沒有柱位包覆（地下室壁柱已描成牆面），維持一列；B2砂漿 只有 3F 327 有柱位。
+# W5／W6 比例：2026-12-23 依指示改回 W5（刷）97%、W6（噴）3%（2026-12-04～12-22 為 W5 3%、W6 97%；備份來源檔的文字仍是舊比例，這裡換掉）。
 # 用法：python split_xlsx.py（任何目錄皆可）；另輸出 _程式/split.json 給出圖程式用。
 import copy, json, os, re
 from decimal import Decimal, ROUND_HALF_UP
@@ -131,8 +132,8 @@ for no in SPLIT:
         FLQ[(no, k)] = {f: sum(qty(it, k) for it in SP[no] if it['fl'] == f) for f in FLOORS}
 FV = {}  # (no, kind) -> {floor: 填報值}
 for k in KINDS:
-    FV[(W5, k)] = {f: r2(FLQ[(W5, k)][f] * 0.03) for f in FLOORS}
-    FV[(W6, k)] = {f: r2(FLQ[(W5, k)][f]) - FV[(W5, k)][f] for f in FLOORS}
+    FV[(W6, k)] = {f: r2(FLQ[(W5, k)][f] * 0.03) for f in FLOORS}
+    FV[(W5, k)] = {f: r2(FLQ[(W5, k)][f]) - FV[(W6, k)][f] for f in FLOORS}
     FV[(W11, k)] = dict(FLQ[(W11, k)])
     FV[(B2P, k)] = dict(FLQ[(B2P, k)])
     FV[(B2S, k)] = dict(FLQ[(B2S, k)])
@@ -144,7 +145,7 @@ cmap = {}  # 舊列 -> 新列（照抄的段落）
 sub = {}   # (no, kind) -> {floor: 新小計列}；('tot', no, kind) -> 合計列
 intro = CS[0][2][0][0]
 intro = intro.replace('W5（刷）與 W6（噴）合併計算，各層再依牆面 3% 刷（W5）、97% 噴（W6）拆分；',
-                      'W5（刷）與 W6（噴）合併計算，各層再依 3% 刷（W5）、97% 噴（W6）拆分；W5、W6、W11、B2砂漿、B2批土 牆面與柱位包覆分開計（牆面＝描繪牆面長，柱位＝柱位包覆長），各分兩段；')
+                      'W5（刷）與 W6（噴）合併計算，各層再依 97% 刷（W5）、3% 噴（W6）拆分；W5、W6、W11、B2砂漿、B2批土 牆面與柱位包覆分開計（牆面＝描繪牆面長，柱位＝柱位包覆長），各分兩段；')
 assert intro != CS[0][2][0][0]
 for r in (1, 2, 3):
     cmap[r] = o.put(r, None if r != 2 else {1: intro})
@@ -165,7 +166,8 @@ for b in blocks:
         subsrc = next(r for r in b['rows'] if '小計' in str(CS[0][r][1][0] or ''))
         totsrc = b['r1']
         for k in KINDS:
-            t = b['title']
+            t = b['title'].replace('總表依 3% 刷／97% 噴拆分', '總表依 97% 刷／3% 噴拆分')
+            assert no != W5 or '97% 刷' in t
             i = t.index('\u3000（')
             t = t[:i] + f'\u3000【{KNAME[k]}】' + t[i:]
             o.put(b['r0'], {1: t}); o.merge('A', 'E')
@@ -195,7 +197,7 @@ for b in blocks:
             o.put(3, {})  # 空白列
     elif no == W6:
         o.put(b['r0'], None); o.merge('A', 'E')
-        o.put(b['r0'] + 1, {1: 'W6 噴乳化塑膠漆與 W5 合併計算（見上方 W5+W6 合併【牆面】、【柱位包覆】兩段），牆面與柱位分開：各層 W5 刷 = 本層合併量 × 3%，W6 噴 = 本層合併量 − 本層 W5（約 97%）。'}); o.merge('A', 'E')
+        o.put(b['r0'] + 1, {1: 'W6 噴乳化塑膠漆與 W5 合併計算（見上方 W5+W6 合併【牆面】、【柱位包覆】兩段），牆面與柱位分開：各層 W6 噴 = 本層合併量 × 3%，W5 刷 = 本層合併量 − 本層 W6（約 97%）。'}); o.merge('A', 'E')
         for k in KINDS:
             o.put(b['r1'], {1: f'W6（{KNAME[k]}）合計', 5: None}); o.merge('A', 'D')
             sub[('w6tot', k)] = o.r
@@ -238,7 +240,7 @@ ZROW = {(no, k): 5 + i for i, (no, k, _) in enumerate(ITEMS)}
 reset(zs)
 o = Out(zs, ZS)
 o.put(1)
-o.put(2, {1: '數量連結自「計算式」工作表；單位 m²（踢腳 m）。各項照圖面實際數量填寫，合約數量僅供對照；W5（刷）、W6（噴）於「計算式」合併計算，各層再依 3% 刷、97% 噴拆分。W5、W6、W11、B2砂漿、B2批土 的牆面與柱位包覆分開登記（代號後註「牆」「柱」），合約數量列在「牆」列，為牆＋柱合計。'})
+o.put(2, {1: '數量連結自「計算式」工作表；單位 m²（踢腳 m）。各項照圖面實際數量填寫，合約數量僅供對照；W5（刷）、W6（噴）於「計算式」合併計算，各層再依 97% 刷、3% 噴拆分。W5、W6、W11、B2砂漿、B2批土 的牆面與柱位包覆分開登記（代號後註「牆」「柱」），合約數量列在「牆」列，為牆＋柱合計。'})
 o.put(3); o.put(4)
 for i, (no, k, src) in enumerate(ITEMS):
     R = 5 + i
@@ -257,9 +259,9 @@ for i, (no, k, src) in enumerate(ITEMS):
             if srow is None:
                 vals[c] = 0
             elif no == W5:
-                vals[c] = f"=ROUND('計算式'!E{srow}*0.03,2)"
+                vals[c] = f"=ROUND('計算式'!E{srow},2)-{L}{ZROW[(W6, k)]}"
             elif no == W6:
-                vals[c] = f"=ROUND('計算式'!E{srow},2)-{L}{ZROW[(W5, k)]}"
+                vals[c] = f"=ROUND('計算式'!E{srow}*0.03,2)"
             else:
                 vals[c] = f"='計算式'!E{srow}"
     vals[20] = f'=SUM(E{R}:S{R})'
@@ -297,7 +299,7 @@ for no, k, src in ITEMS:
 # 牆＋柱 合計須等於舊表（W5／W6 各層拆分的尾差另報）
 CHECK = {}
 for no in (W5, W6, W11, B2S, B2P):
-    qr = QOLD[no]
+    qr = QOLD[{W5: W6, W6: W5}.get(no, no)]   # 來源表的 W5／W6 是舊比例（W5 3%），對調後核對
     for f in FLOORS:
         old = qs.cell(qr, FCOL[f]).value or 0
         new = VAL[(no, 'wall')][f] + VAL[(no, 'col')][f]
@@ -339,7 +341,7 @@ cwb.save(os.path.join(BASE, '油漆_數量計算表.xlsx'))
 # ---------------------------------------------------------------- 分層數量表
 desc = QS[0][2][0][0]
 desc2 = desc.replace('W5（刷）、W6（噴）先合併計算，再依各層牆面 3% 刷、97% 噴拆分。',
-                     'W5（刷）、W6（噴）先合併計算，再依各層 3% 刷、97% 噴拆分；W5、W6、W11、B2砂漿、B2批土 牆面與柱位包覆分開列（代號註「牆」「柱」），合約數量與圖面/合約列在「牆」列，以牆＋柱合計比對。')
+                     'W5（刷）、W6（噴）先合併計算，再依各層 97% 刷、3% 噴拆分；W5、W6、W11、B2砂漿、B2批土 牆面與柱位包覆分開列（代號註「牆」「柱」），合約數量與圖面/合約列在「牆」列，以牆＋柱合計比對。')
 assert desc2 != desc
 reset(qs)
 o = Out(qs, QS)
@@ -358,7 +360,7 @@ for i, (no, k, src) in enumerate(ITEMS):
         tw = sum(VAL[(no, 'wall')].values())
         tc = sum(VAL[(no, 'col')].values())
         unit = 'm' if no in (B2S, B2P) else 'm²'
-        extra = {W5: '刷 3%', W6: '噴 97%'}.get(no)
+        extra = {W5: '刷 97%', W6: '噴 3%'}.get(no)
         if k == 'wall':
             vals[22] = (tw + tc) / vals[21]
             vals[23] = f"牆面 {tw:,.2f} {unit}＋柱位 {tc:,.2f} {unit}＝{tw + tc:,.2f} {unit}，與合約比對{'（多於合約）' if vals[22] > 1 else '（少於合約）'}" + (f'；各層{extra}' if extra else '') + '，照實際數量填報'
@@ -438,8 +440,11 @@ rs.auto_filter.ref = f'A1:Y{rs.max_row}'
 
 # 計算說明
 lines = [ns.cell(r, 1).value for r in range(1, ns.max_row + 1)]
+OLDR, NEWR = '再依指示各層牆面約 3% 為刷（W5）、97% 為噴（W6）拆分', '再依指示（2026-12-23）各層約 97% 為刷（W5）、3% 為噴（W6）拆分'
+assert sum(OLDR in str(x) for x in lines) == 1
+lines = [x.replace(OLDR, NEWR) if isinstance(x, str) else x for x in lines]
 add = ('牆面與柱位分開計（2026-12-18 依指示）：W5、W6、W11、B2砂漿、B2批土 各分「牆面」與「柱位包覆」兩列登記，牆面 = 描繪牆面長 × 油漆高度（踢腳為描繪牆面長），'
-       '柱位 = 柱位包覆長 × 油漆高度（踢腳為柱位包覆長）；W5 刷 3%／W6 噴 97% 在牆面、柱位各自拆分。W4 沒有柱位包覆（地下室嵌牆壁柱已沿凸出面描成牆面、停車場獨立柱不計），維持一列；B2砂漿 只有 3F 327 會議廳有柱位（3.95 m）。'
+       '柱位 = 柱位包覆長 × 油漆高度（踢腳為柱位包覆長）；W5 刷 97%／W6 噴 3% 在牆面、柱位各自拆分。W4 沒有柱位包覆（地下室嵌牆壁柱已沿凸出面描成牆面、停車場獨立柱不計），維持一列；B2砂漿 只有 3F 327 會議廳有柱位（3.95 m）。'
        '合約數量只有一個項次，列在「牆」列並以牆＋柱合計比對。房間明細 W5+W6合併、W11、B2砂漿、B2批土 各拆牆／柱兩欄。')
 lines.insert(4, add)
 lines = [x for x in lines if x is not None]

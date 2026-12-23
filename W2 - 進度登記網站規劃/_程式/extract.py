@@ -130,15 +130,15 @@ def expand_tags(wb, items):
         it['rows'] = [t[:4] for t in tl]
 
 
-W5_NO, W6_NO, W5_RATIO = 'I.甲.壹.六.3.14', 'I.甲.壹.六.3.15', 0.03
+W5_NO, W6_NO, W6_RATIO = 'I.甲.壹.六.3.14', 'I.甲.壹.六.3.15', 0.03   # 2026-12-23 改回 W5 97%、W6 3%（12/4～12/22 相反）
 # 油漆牆面／柱位包覆分開（2026-12-18）：計算式同一項次有【牆面】【柱位包覆】兩段，柱位那段的房號加 COL_SUF，
 # build_sheet.py 依此產生獨立的位置（位置ID、房間ID 後加「|柱」，類型「柱位包覆」），網站上與牆面分開登記
 COL_SUF = '|柱'
 
 
 def split_w5_w6(items, meta):
-    """油漆 W5（刷）／W6（噴）：計算式只有合併的 W5 區塊，總表各層 W5 ＝ ROUND(該層合併量 × 3%, 2)、W6 ＝ 合併量 − W5。
-    房間依該層 W5 比例分配（四捨五入到 0.01，尾差放在該層數量最大的房間），W6 ＝ 房間合併量 − W5，兩者相加仍等於原合併量。"""
+    """油漆 W5（刷）／W6（噴）：計算式只有合併的 W5 區塊，總表各層 W6 ＝ ROUND(該層合併量 × 3%, 2)、W5 ＝ 合併量 − W6。
+    房間依該層 W6 比例分配（四捨五入到 0.01，尾差放在該層數量最大的房間），W5 ＝ 房間合併量 − W6，兩者相加仍等於原合併量。"""
     w5 = next((i for i in items if i['no'] == W5_NO), None)
     old6 = next((i for i in items if i['no'] == W6_NO), None)
     if w5 is None or (old6 and old6['rows']):
@@ -148,20 +148,20 @@ def split_w5_w6(items, meta):
     m = meta[W6_NO]
     w6 = {'no': W6_NO, 'code': m[0], 'name': m[1], 'unit': m[2], 'steps': (old6 or {}).get('steps') or w5['steps'],
           'contract': CSVQ.get(W6_NO, (None, None))[0], 'used': CSVQ.get(W6_NO, (None, None))[1], 'rows': []}
-    grp = lambda r: (r[0], r[1].endswith(COL_SUF))   # 2026-12-18 起牆面、柱位包覆各自依 3%／97% 拆（同總表）
+    grp = lambda r: (r[0], r[1].endswith(COL_SUF))   # 2026-12-18 起牆面、柱位包覆各自依 97%／3% 拆（同總表）
     comb = {}
     for r in w5['rows']:
         comb[grp(r)] = comb.get(grp(r), 0) + r[3]
-    r5 = {id(r): round(r[3] * round(comb[grp(r)] * W5_RATIO, 2) / comb[grp(r)], 2) if comb[grp(r)] else 0 for r in w5['rows']}
+    r6 = {id(r): round(r[3] * round(comb[grp(r)] * W6_RATIO, 2) / comb[grp(r)], 2) if comb[grp(r)] else 0 for r in w5['rows']}
     for g, tot in comb.items():
         rs = [r for r in w5['rows'] if grp(r) == g]
         big = max(rs, key=lambda r: r[3])  # max 取第一個最大值，與線上試算表拆分方式一致
-        r5[id(big)] = round(r5[id(big)] + round(round(tot * W5_RATIO, 2) - sum(r5[id(r)] for r in rs), 2), 2)
+        r6[id(big)] = round(r6[id(big)] + round(round(tot * W6_RATIO, 2) - sum(r6[id(r)] for r in rs), 2), 2)
     new5 = []
     for r in w5['rows']:
-        q5 = r5[id(r)]
-        new5.append([r[0], r[1], r[2], q5] + r[4:])
-        w6['rows'].append([r[0], r[1], r[2], round(r[3] - q5, 4)] + r[4:])
+        q6 = r6[id(r)]
+        new5.append([r[0], r[1], r[2], round(r[3] - q6, 4)] + r[4:])
+        w6['rows'].append([r[0], r[1], r[2], q6] + r[4:])
     w5['rows'] = new5
     items.insert(items.index(w5) + 1, w6)
 
