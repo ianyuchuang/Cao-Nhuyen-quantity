@@ -1,4 +1,4 @@
-"""泥作數量：1:3 水泥砂漿地坪（F12，與 Epoxy 分開）＋屋突層女兒牆打底 → 泥作_數量計算表.xlsx
+"""泥作數量：1:3 水泥砂漿地坪（F12，與 Epoxy 分開）＋隔音墊 G2 上方砂漿層＋屋突層女兒牆打底 → 泥作_數量計算表.xlsx
 用法：python -I build_masonry.py（先跑 build_parapet.py 產生 parapet.json）
 地坪房間面積取自 分層數量表_地坪及貼面磚.xlsx「房間明細」（與隔音墊、地坪共用的人工描繪範圍）
 """
@@ -31,6 +31,8 @@ SUB = [('粉光完成面', '1:3 水泥砂漿粉光為完成面（裝修表 F12�
        ('Epoxy 底層砂漿', 'Epoxy 地坪下的砂漿層（裝修表 F2+G1+F12；Epoxy 面層另列 F2）'),
        ('屋頂平台底層砂漿', '屋頂平台磨石子／塑木下的砂漿層（裝修表 F12+M3+F18、F12+M3+F22）')]
 
+KG2 = 'G2 隔音墊上砂漿'  # A13-08 詳圖 07：G2 隔音墊上方水泥砂漿層 35mm，使用位置 317d、333；裝修表沒列 F12，獨立一項、不併入 F12
+
 # ── 資料 ──
 wb = openpyxl.load_workbook(ref('分層數量表_地坪及貼面磚.xlsx'), data_only=True)
 rooms = [r for r in wb['房間明細'].iter_rows(min_row=2, values_only=True) if r[0]]
@@ -39,6 +41,15 @@ f2 = [r for r in rooms if r[6] and 'F2' in str(r[6]).split('、')]
 f3 = sum(r[5] for r in rooms if r[6] and 'F3' in str(r[6]).split('、'))
 snd = json.load(open(os.path.join(ROOT, '隔音墊數量', '_程式', 'sound.json'), encoding='utf-8'))
 g1 = {(r['floor'], r['room']): r['items']['G1']['qty'] for r in snd['rows'] if 'G1' in r['items']}
+g2 = {(r['floor'], r['room']): r['items']['G2']['qty'] for r in snd['rows'] if 'G2' in r['items']}
+g2r = [r for r in rooms if (r[0], str(r[2])) in g2]
+if len(g2r) != len(g2):
+    sys.exit(f'G2 房間對不上地坪主表：{sorted(g2)}')
+for r in g2r:
+    if 'F12' in str(r[6]).split('、'):
+        sys.exit(f'G2 房間已含 F12，會重複計：{r[0]} {r[2]}')
+    if abs(g2[(r[0], str(r[2]))] - r[5]) > 0.05:
+        sys.exit(f'G2 範圍不一致：{r[0]} {r[2]} 地坪 {r[5]} 隔音墊 {g2[(r[0], str(r[2]))]}')
 par = json.load(open(os.path.join(HERE, 'parapet.json'), encoding='utf-8'))
 csvq = {}
 for r in csv.reader(open(ref('高軟每日施工內容(正式版) - 施工-實際進度 (修訂2版).csv'), encoding='utf-8')):
@@ -91,6 +102,10 @@ for r in sorted(f12, key=lambda r: (FLOORS.index(r[0]), [s for s, _ in SUB].inde
     wd.append([r[0], r[1], str(r[2]), r[3], r[4], CAT[r[4]], r[5], src, g1.get((r[0], str(r[2])))])
     border_row(wd)
     wd.cell(wd.max_row, 7).number_format = '0.0'
+for r in g2r:
+    wd.append([r[0], r[1], str(r[2]), r[3], r[4], KG2, r[5], '隔音墊 G2 範圍', g2[(r[0], str(r[2]))]])
+    border_row(wd)
+    wd.cell(wd.max_row, 7).number_format = '0.0'
 nd = wd.max_row
 
 # 女兒牆明細
@@ -108,8 +123,9 @@ np_ = wp.max_row
 
 # 總表
 ws = out.create_sheet('總表', 0)
-ws.append(['泥作數量（分層）：1:3 水泥砂漿地坪＋屋突層女兒牆打底']); ws['A1'].font = Font(bold=True, size=13)
+ws.append(['泥作數量（分層）：1:3 水泥砂漿地坪＋隔音墊 G2 上方砂漿層＋屋突層女兒牆打底']); ws['A1'].font = Font(bold=True, size=13)
 ws.append(['地坪：裝修表含 F12 的房間；G1+F12 房間沿用隔音墊範圍，其餘照裝修表與地坪描繪範圍。Epoxy（F2、F3）面層不在泥作，見「Epoxy 分開對照」。'
+           'G2：A13-08 詳圖 07，隔音墊上方水泥砂漿層 35mm（317d、333），裝修表沒有列 F12，所以獨立列、不併入 F12。'
            '女兒牆：R1F、PRF 女兒牆內緣長度 × 0.45 m，契約無此工項。單位 m²，照圖面實際數量。'])
 ws.append([''])
 FC = 4  # 第一個樓層欄
@@ -139,15 +155,20 @@ for k, (key, desc) in enumerate(SUB):
 for i, f in enumerate(FLOORS):
     c = CL(FC + i)
     ws[f'{c}{r0}'] = f'=SUM({c}{r0 + 1}:{c}{r0 + 3})'
-rp = r0 + 4
-ws.append(['二、女兒牆打底（屋突層）', '（契約無）', 'M2'] + [floor_formula('par', f) for f in FLOORS] + [None, None, None,
+rg = r0 + 4
+ws.append(['二、隔音墊 G2 上方砂漿層（35mm）', '（裝修表未列 F12）', 'M2'] + [floor_formula('sub', f, KG2) for f in FLOORS] + [None, None, None,
+          'A13-08 詳圖 07，使用位置 317d、333。317d 面材 F6 的契約單價已含 0.035 m³/m² 砂漿；333 的 F20、G2 單價都沒有砂漿'])
+rs = r0 + 5
+ws.append(['砂漿地坪合計（一＋二）', '', 'M2'] + [f'={CL(FC + i)}{r0}+{CL(FC + i)}{rg}' for i in range(len(FLOORS))] + [None, None, None, ''])
+rp = r0 + 6
+ws.append(['三、女兒牆打底（屋突層）', '（契約無）', 'M2'] + [floor_formula('par', f) for f in FLOORS] + [None, None, None,
           'R1F 屋突壹層、PRF 屋頂頂層女兒牆內緣長度 × 打底高度 0.45 m（見女兒牆明細與屋突層標註圖）'])
 for r in range(r0, rp + 1):
     ws[f'{CL(TC)}{r}'] = f'=SUM({CL(FC)}{r}:{CL(TC - 1)}{r})'
     for c in ws[r]:
         c.border = BD
         if FC <= c.column <= TC: c.number_format = '#,##0.00'
-    if r in (r0, rp):
+    if r in (r0, rg, rs, rp):
         for c in ws[r]: c.font = B; c.fill = SF
 ws[f'{CL(TC + 2)}{r0}'] = f'=IF({CL(TC + 1)}{r0}>0,{CL(TC)}{r0}/{CL(TC + 1)}{r0},"")'
 ws[f'{CL(TC + 2)}{r0}'].number_format = '0.0%'
@@ -158,7 +179,7 @@ for r in range(r0, rp + 1):
 ws.append([''])
 ws.append(['占該項百分比（各層數量 ÷ 該項合計）']); ws.cell(ws.max_row, 1).font = B
 header(ws, ['項目', '', ''] + FLOORS + ['合計'], [])
-for src in (r0, rp):
+for src in (r0, rg, rp):
     rr = ws.max_row + 1
     ws.append([ws.cell(src, 1).value, '', ''] + [f'=IF(${CL(TC)}${src}>0,{CL(FC + i)}{src}/${CL(TC)}${src},0)'
                                                  for i in range(len(FLOORS))] + [f'=SUM({CL(FC)}{rr}:{CL(TC - 1)}{rr})'])
@@ -196,6 +217,7 @@ for r in f12:
 for key, _ in SUB:
     print(key, round(sum(tot[key].values()), 1), {f: round(v, 1) for f, v in tot[key].items() if v})
 print('F12 合計', round(sum(r[5] for r in f12), 1), '間數', len(f12), '合約', csvq.get(NO_F12))
+print('G2 砂漿', {(r[0], str(r[2])): r[5] for r in g2r}, round(sum(r[5] for r in g2r), 1))
 pp = sum(s['L'] for s in par['rows'])
 print('女兒牆打底', round(pp, 2), 'm', round(pp * par['h'], 2), 'm2')
 print('F2 合計', round(sum(r[5] for r in f2), 1), '其中含 F12', round(sum(r[5] for r in f2 if 'F12' in str(r[6])), 1), 'F3', round(f3, 1))
