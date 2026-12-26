@@ -527,6 +527,7 @@
     } else {
       const r = ROOMS[s.ri], C = CATS[s.ci];
       title = r.kind === '代號組' ? r.rid + '・' + s.fl : r.rid + ' ' + r.nm; back = 'room'; crumb = [['cat', '工項'], ['fl', C.cat], ['room', s.fl]];
+      if (s.from === 'G') back = 'ov'; // 從房間總覽點進來的，‹ 回房間總覽
       sub = `<div class="crumb" style="margin-top:2px">${esc(r.fl)}・施工日期 <span class="mono">${esc(S.date)}</span>・<button type="button" data-a="hist">修改紀錄</button></div>`;
       body = bulkBar(r.kind === '代號組' ? `整組施作設為（${r.locs.length} 樘）` : r.door ? `整間施作設為（${r.locs.length} 樘，框＋扇）` : '整間施作設為', 'a-room') + r.locs.map(li => {
         const l = LOCS[li], o = ITEMS[l.ii], dr = s.draft[li];
@@ -543,7 +544,7 @@
       const n = Object.keys(s.draft).filter(k => { const l = LOCS[k]; return JSON.stringify(s.draft[k]) !== JSON.stringify(l.tag ? tagVals(+k) : val(+k)); }).length;
       foot = `<div class="ft"><span class="sp">${n ? `${n} 筆未儲存` : '改過的會標黃，按儲存才送出'}</span>${n ? '<button type="button" class="btn" data-a="cancel">取消</button>' : ''}<button type="button" class="btn pri" data-a="save" ${n ? '' : 'disabled'}>儲存</button></div>`;
     }
-    return `<div class="pa"><div class="hd">${crumb.length ? `<div class="crumb">${crumb.map(([v, t]) => `<button type="button" data-a="go" data-v="${v}">${esc(t)}</button><span>›</span>`).join('')}</div>` : ''}<div class="ttl">${back ? `<button type="button" class="back" data-a="go" data-v="${back}" aria-label="上一層">‹</button>` : ''}<span class="nm">${esc(title)}</span></div>${sub}</div><div class="body" data-keep="a-body">${body}</div>${foot}</div>`;
+    return `<div class="pa"><div class="hd">${crumb.length ? `<div class="crumb">${crumb.map(([v, t]) => `<button type="button" data-a="go" data-v="${v}">${esc(t)}</button><span>›</span>`).join('')}</div>` : ''}<div class="ttl">${back ? `<button type="button" class="back" data-a="go" data-v="${back}" aria-label="${back === 'ov' ? '回到房間總覽' : '上一層'}">‹</button>` : ''}<span class="nm">${esc(title)}</span></div>${sub}</div><div class="body" data-keep="a-body">${body}</div>${foot}</div>`;
   }
 
   // ================= 版面 C：房間 × 代號矩陣 =================
@@ -873,7 +874,11 @@
       if (d.a === 'cat') { s.ci = +d.ci; s.view = 'fl'; }
       else if (d.a === 'fl') { s.fl = d.fl; s.view = d.fl === CODE_FL ? 'code' : 'room'; s.q = ''; }
       else if (d.a === 'room') { s.ri = +d.ri; s.view = 'loc'; s.draft = {}; }
-      else if (d.a === 'go') { if (Object.keys(s.draft).length && !confirm('有未儲存的變更，確定離開？')) return; s.view = d.v; s.draft = {}; }
+      else if (d.a === 'go') { if (Object.keys(s.draft).length && !confirm('有未儲存的變更，確定離開？')) return;
+        s.draft = {}; s.from = '';
+        if (d.v === 'ov') { s.view = 'room'; S.tab = 'G'; render(); window.scrollTo(0, S.g.y); return; } // 回到原本捲動的位置
+        s.view = d.v;
+      }
       else if (d.a === 'cancel') s.draft = {};
       else if (d.a === 'hist') { const r = ROOMS[s.ri]; showHistory(r.locs.map(l => LOCS[l].id), '', r.rid + ' ' + r.nm); return; }
       else if (d.a === 'save') {
@@ -902,7 +907,7 @@
         if (Object.keys(S.a.draft).length && !confirm('登記畫面有未儲存的變更，確定離開？')) return;
         const l = LOCS[+d.li];
         s.y = window.scrollY;
-        S.a = { view: 'loc', ci: l.ci, fl: l.fl, ri: l.ri, q: '', draft: {} }; S.tab = 'A';
+        S.a = { view: 'loc', ci: l.ci, fl: l.fl, ri: l.ri, q: '', draft: {}, from: 'G' }; S.tab = 'A';
         render(); window.scrollTo(0, 0); return;
       }
       s.y = 0; render(); return;
