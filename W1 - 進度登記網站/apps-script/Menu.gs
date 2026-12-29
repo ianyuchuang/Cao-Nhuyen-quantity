@@ -8,9 +8,9 @@ function onOpen() {
     .addItem('設定期初', 'menuSetOpening')
     .addItem('從進度紀錄重建目前進度', 'menuRebuildCurrent')
     .addSeparator()
-    .addItem('前日差值回填正式版', 'menuWritebackOneStep')
-    .addItem('前日差值回填：只產生預覽', 'menuWritebackPreview')
-    .addItem('前日差值回填：依預覽寫入', 'menuWritebackApply')
+    .addItem('依施工日期回填正式版', 'menuWritebackOneStep')
+    .addItem('回填正式版：只產生預覽', 'menuWritebackPreview')
+    .addItem('回填正式版：依預覽寫入', 'menuWritebackApply')
     .addSeparator()
     .addItem('安裝每日同步觸發（每天 02:00）', 'installTriggers')
     .addItem('移除每日同步觸發', 'removeTriggers')
@@ -74,12 +74,12 @@ function onSheetChange(e) {
   } catch (err) { console.error(err); }
 }
 
-/** 每天 02:00 從正式版同步（含正式版 ≥ 50% 自動補進料）；同步後全部重算 */
+/** 每天 02:00 執行 nightlyJob：依施工日期回填正式版 → 從正式版同步（含正式版 ≥ 50% 自動補進料）→ 全部重算 */
 function installTriggers() {
   removeTriggers(true);
   ScriptApp.newTrigger('nightlyJob').timeBased().everyDays(1).atHour(2).inTimezone(CFG.TZ).create();
   ScriptApp.newTrigger('onSheetChange').forSpreadsheet(ss_()).onChange().create();
-  alert_('已安裝：每天 02:00 從正式版同步主表並全部重算；刪列等結構變更時清除快取。');
+  alert_('已安裝：每天 02:00 依施工日期回填正式版、從正式版同步主表並全部重算；刪列等結構變更時清除快取。');
 }
 
 function removeTriggers(silent) {
@@ -90,9 +90,20 @@ function removeTriggers(silent) {
   if (silent !== true) alert_('已移除每日同步觸發。');
 }
 
+/**
+ * 每日工作：先重算（人工改過紀錄、位置時，不把舊的數字寫進正式版；正式版的負差額不會自動扣回），
+ * 再回填正式版，最後同步主表，主表當天就包含剛回填的數量。
+ * 重算或回填失敗時照樣同步，最後再丟出錯誤，讓觸發器寄失敗通知。
+ */
 function nightlyJob() {
+  var err = null;
+  try {
+    recalcAll_();
+    nightlyWriteback_();
+  } catch (e) { err = e; console.error('每日回填正式版失敗：' + (e && e.message)); }
   syncFromOfficial();
   recalcAll_();
+  if (err) throw err;
 }
 
 // ---------- UI 小工具（觸發器或編輯器執行時沒有 UI，改寫到記錄） ----------
