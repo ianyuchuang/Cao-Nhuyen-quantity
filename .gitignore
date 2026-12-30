@@ -25,3 +25,10 @@ W2 - 進度登記網站規劃/_程式/房間圖面/_work/
 
 # 油漆牆柱拆分前的原檔（git 歷史 df2f8e9 有同樣內容，不重複提交）
 油漆數量/_拆柱牆前備份/
+
+# 後端（Apps Script）只放私人倉庫，本機在 D:\高軟網站後端
+*.gs
+appsscript.json
+.clasp.json
+apps-script/
+gas-test.js
