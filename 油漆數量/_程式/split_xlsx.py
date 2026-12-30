@@ -8,6 +8,7 @@ import copy, json, os, re
 from decimal import Decimal, ROUND_HALF_UP
 import openpyxl
 from openpyxl.utils import get_column_letter as GL
+from door_cut import CUT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.normpath(os.path.join(HERE, '..'))
@@ -73,6 +74,82 @@ class Out:
 cwb = openpyxl.load_workbook(os.path.join(SRC, '油漆_數量計算表.xlsx'))
 qwb = openpyxl.load_workbook(os.path.join(SRC, '油漆_分層數量表.xlsx'))
 cs, zs, ss = cwb['計算式'], cwb['總表'], cwb['施工細項表']
+
+# 門扇分界修正（2026-12-29 使用者指定：走廊只到門扇，門內通道屬辦公室）：門內通道的牆面補進辦公室。
+# 來源檔不動，讀進來後在這裡加長度；尺寸依 XREF_平面 260825.dwg（m）：西牆＋南牆＋東牆＋門牆內側（門洞直線跨過，不扣除）
+DOOR_ADD = {('4F', '420'): (3.33, 2.88, 0.83, 2.40), ('5F', '520'): (3.33, 2.88, 0.83, 2.40), ('8F', '820'): (5.43, 2.83, 2.93, 2.40),
+            ('9F', '920'): (5.43, 2.78, 2.93, 2.40), ('10F', '1020'): (5.43, 2.78, 2.93, 2.40)}
+DOOR_AREA = {('4F', '420'): 207.6, ('8F', '820'): 213.6, ('9F', '920'): 213.4, ('10F', '1020'): 214.0}  # 淨面積（5F 520 原本就以門扇為界）
+DOOR_NOTE = '門內通道牆面計入（門扇分界修正 2026-12-29）'
+for _r in range(4, cs.max_row + 1):
+    _k = (cs.cell(_r, 1).value, str(cs.cell(_r, 2).value))
+    if _k in DOOR_ADD:
+        _d, _e = cs.cell(_r, 4).value, cs.cell(_r, 5).value
+        _m = re.search(r'牆面描繪 ([\d.]+)', _d)
+        _new = f'{float(_m.group(1)) + round(sum(DOOR_ADD[_k]), 2):.2f}'
+        assert _e.count(_m.group(1)) == 1, (_k, _e)
+        cs.cell(_r, 4).value, cs.cell(_r, 5).value = _d.replace(_m.group(1), _new, 1), _e.replace(_m.group(1), _new)
+_qs, _rs = qwb['分層數量表'], qwb['房間明細']
+for (_f, _rid), _v in DOOR_ADD.items():
+    _L = round(sum(_v), 2)
+    _h = 3.2
+    for _q in range(5, _qs.max_row + 1):
+        _no, _c = _qs.cell(_q, 1).value, _qs.cell(_q, FCOL[_f])
+        _add = {W5: _L * _h * 0.03, W6: _L * _h * 0.97, B2P: _L}.get(_no)  # 來源檔 W5／W6 是舊比例（3%／97%）
+        if _add and _qs.cell(_q, 4).value != '%':
+            _c.value = round(_c.value + _add, 2)
+    for _q in range(2, _rs.max_row + 1):
+        if (_rs.cell(_q, 1).value, str(_rs.cell(_q, 3).value)) == (_f, _rid):
+            if (_f, _rid) in DOOR_AREA:
+                _rs.cell(_q, 8).value = DOOR_AREA[(_f, _rid)]
+            _rs.cell(_q, 9).value = round(_rs.cell(_q, 9).value + _L, 2)
+            _rs.cell(_q, 11).value = f'{_rs.cell(_q, 11).value}；{DOOR_NOTE} +{_L:.2f} m'
+            _rs.cell(_q, 18).value = round(_rs.cell(_q, 18).value + _L * _h, 2)
+            _rs.cell(_q, 21).value = round(_rs.cell(_q, 21).value + _L, 2)
+# 門扇凹口改直線（2026-12-30 使用者指定：牆線不畫到防火門、鋁門的門扇上）：位置與長度見 door_cut.py
+CUT_NOTE = '門扇凹口改直線（2026-12-30）'
+_ncut = {}
+for _r in range(4, cs.max_row + 1):
+    _k = (cs.cell(_r, 1).value, str(cs.cell(_r, 2).value))
+    if _k in CUT and '牆面描繪' in str(cs.cell(_r, 4).value):
+        _d, _e = cs.cell(_r, 4).value, cs.cell(_r, 5).value
+        _m = re.search(r'牆面描繪 ([\d.]+)', _d)
+        _new = f"{float(_m.group(1)) + CUT[_k] * (0.5 if _k == ('3F', '327') else 1):.3f}".rstrip('0')  # 327 四段都是牆長的一半
+        assert _e.count(_m.group(1)) == 1, (_k, _e)
+        cs.cell(_r, 4).value, cs.cell(_r, 5).value = _d.replace(_m.group(1), _new, 1), _e.replace(_m.group(1), _new)
+        _ncut[_k] = _ncut.get(_k, 0) + 1
+assert _ncut == {k: 4 if k == ('3F', '327') else 1 if k == ('7F', '715') else 2 for k in CUT}, _ncut
+W4, W4E = 'I.甲.壹.六.3.13', 'I.甲.壹.六.3.9'
+_qrow = {n: [_q for _q in range(5, 52) if _qs.cell(_q, 1).value == n and _qs.cell(_q, 4).value != '%'] for n in (W4, W4E, W5, W6, W11, B2S, B2P)}
+assert all(len(v) == 2 for v in _qrow.values()), _qrow
+for (_f, _rid), _L in CUT.items():
+    _q = next(q for q in range(2, _rs.max_row + 1) if (_rs.cell(q, 1).value, str(_rs.cell(q, 3).value)) == (_f, _rid))
+    _h, _s = float(_rs.cell(_q, 12).value), 0.5 if _rid == '327' else 1
+    _rs.cell(_q, 9).value = round(_rs.cell(_q, 9).value + _L, 2)
+    _rs.cell(_q, 11).value = f'{_rs.cell(_q, 11).value}；{CUT_NOTE} {_L:+.2f} m'
+    for _c, _no, _v in ((17, W4, _L * _h), (18, None, _L * _h * _s), (19, W11, _L * _h * _s), (20, B2S, _L * _s), (21, B2P, _L * _s)):
+        if _rs.cell(_q, _c).value in (None, ''):
+            continue
+        _rs.cell(_q, _c).value = round(_rs.cell(_q, _c).value + _v, 2)
+        for _no2, _v2 in (((_no, _v),) if _no else ((W5, _v * 0.03), (W6, _v * 0.97))):  # 來源檔 W5／W6 是舊比例（3%／97%）
+            for _r in _qrow[_no2]:
+                _x = _qs.cell(_r, FCOL[_f])
+                _x.value = round(_x.value + _v2, 4)
+# W4 邊樑：依各層 W4 牆長分配合約數量，牆長改了要重分
+_wl = {f: round(sum(_rs.cell(q, 9).value for q in range(2, _rs.max_row + 1) if _rs.cell(q, 1).value == f and _rs.cell(q, 17).value), 2) for f in ('B3F', 'B2F', 'B1F')}
+_wt = round(sum(_wl.values()), 2)
+_r0 = next(r for r in range(3, cs.max_row + 1) if str(cs.cell(r, 1).value).startswith(W4E + '\u3000'))
+assert '1,638.00' in cs.cell(_r0 + 1, 1).value and cs.cell(_r0 + 1, 5).value == 1638
+cs.cell(_r0 + 1, 1).value, cs.cell(_r0 + 1, 5).value = cs.cell(_r0 + 1, 1).value.replace('1,638.00', f'{_wt:,.2f}'), _wt
+for _i, _f in enumerate(('B3F', 'B2F', 'B1F')):
+    _r, _old = _r0 + 3 + 2 * _i, f'{_qs.cell(_qrow[W4E][0], FCOL[_f]).value:.2f}'
+    assert cs.cell(_r, 1).value == _f and _old in cs.cell(_r, 4).value and _old in cs.cell(_r, 5).value, (_f, _old)
+    for _c in (4, 5):
+        cs.cell(_r, _c).value = cs.cell(_r, _c).value.replace(_old, f'{_wl[_f]:.2f}')
+    _qs.cell(_qrow[W4E][0], FCOL[_f]).value = _wl[_f]
+    _qs.cell(_qrow[W4E][1], FCOL[_f]).value = round(318 * _wl[_f] / _wt, 4)
+_x = _qs.cell(_qrow[W4][0], 22)
+_x.value = sum(_qs.cell(_qrow[W4][0], c).value for c in FCOL.values()) / _qs.cell(_qrow[W4][0], 21).value
 CS, ZS, SS = snap(cs), snap(zs), snap(ss)
 
 # 計算式分段
@@ -283,7 +360,7 @@ for k in KINDS:
     cs.cell(sub[('w6tot', k)], 5).value = f"=SUM('總表'!E{ZROW[(W6, k)]}:S{ZROW[(W6, k)]})"
 
 # ---------------------------------------------------------------- 各項各層數值（給分層數量表、施工細項表）
-QW = openpyxl.load_workbook(os.path.join(SRC, '油漆_分層數量表.xlsx'))
+QW = qwb  # 已加門扇分界修正
 qs, rs, ns = QW['分層數量表'], QW['房間明細'], QW['計算說明']
 QS, RS = snap(qs), snap(rs)
 QOLD = {qs.cell(r, 1).value: r for r in range(5, 18)}

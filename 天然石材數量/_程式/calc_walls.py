@@ -134,6 +134,8 @@ TYP = {
  '10F': ('A2-16', '10', (2392, 1480, 2562, 1721), [(2691, 1623, 2854, 1733), (2854, 1625, 2896, 1733)], (1839, 1738, 3507, 1826), (2069, 1480, 2149, 1736), (2896, 1480, 2968, 1733), (3424, 1826, 3506, 1856), '22'),
  '11F': ('A2-17', '11', (2391, 1477, 2561, 1718), [(2690, 1620, 2853, 1730), (2853, 1622, 2895, 1730)], None, None, None, None, '16'),
 }
+# c 段走廊以門扇為界（2026-12-29 使用者指定）：深度＝走廊南牆線到門牆走廊側面，淨寬 2.40 m，依 XREF_平面 260825.dwg
+DOOR_DEPTH = {'4F': 3.63, '5F': 3.63, '6F': 3.63, '8F': 1.53, '9F': 1.53, '10F': 1.53}
 OPEN_TOILET = 1.30 / SC['T'][0] * 100
 def lab(fl, f): return [t for t in LB.get(fl, []) if f(t)]
 for fl, (sh, n, r07, r08, rc, ra, rb, rcc, cs) in TYP.items():
@@ -167,9 +169,10 @@ for fl, (sh, n, r07, r08, rc, ra, rb, rcc, cs) in TYP.items():
         '北側扣 a、b 段開口及廁所前室開口 1.30 m' + ('' if rcc else '；無 c 段'), wall_desc='北側核心牆、南側辦公室牆、兩端牆')
     if rcc:
         cx0, cy0, cx1, cy1 = rcc
+        cx1, cy1 = cx0 + 2.40 / SC['T'][0] * 100, cy0 + DOOR_DEPTH[fl] / SC['T'][1] * 100
         dc = [t[0] for t in lab(fl, lambda t: cx0 - 10 <= t[1] <= cx1 + 50 and t[2] > Y1 + 40 and t[0] in ('D11', 'D59', 'D56'))]
         add(fl, sh, rn + 'c', '走廊', 'W10', 2.7, [[[cx0, cy0], [cx0, cy1]], [[cx1, cy0], [cx1, cy1]], [[cx0, cy1], [cx1, cy1]]], 'T', dc,
-            wall_desc='東、西、南端')
+            wall_desc='東、西、南端（到門扇為止）')
 
 json.dump(R, open(OUT, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 T = collections.defaultdict(float)

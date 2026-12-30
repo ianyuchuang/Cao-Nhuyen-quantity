@@ -5,7 +5,9 @@
 import io, json, math, os
 import numpy as np
 import openpyxl
+from multiprocessing import Pool
 from PIL import Image, ImageDraw, ImageFont
+import door_cut
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.normpath(os.path.join(HERE, '..'))
@@ -253,44 +255,69 @@ def has_col(pg):
     return any(nz(d['W5+W6合併-柱(m²)']) or nz(d['W11-柱(m²)']) or nz(d['B2砂漿-柱(m)']) or nz(d['B2批土-柱(m)']) for d in RM[pg].values())
 
 
-def main():
-    out_w, out_c, report = [], [], []
-    for pg, fl in PAGES:
-        src = Image.open(os.path.join(SRC, f'{pg}_實際數量.png')).convert('RGB')
-        frame = frame_of(np.asarray(src))
-        inner = (frame[0] + 4, frame[1] + 4, frame[2] - 3, frame[3] - 3)
-        d = os.path.join(BASE, DIRS.get(pg, pg))
-        # 牆面
+# 門扇分界修正（2026-12-29）：門內通道的牆面補畫紫線（長度見 split_xlsx.py 的 DOOR_ADD）
+# 圖上座標：通道西牆內緣 x、走廊南牆線 y（CAD y=623）、每 cm 像素；CAD 尺寸：通道寬 240、南牆長、門牆室內側 y、柱下緣 y=165、南牆 y=-85
+DOOR_DRAW = {'4F': (3931, 1226, .4912, 288, 247.9), '5F': (3812, 1282, .5559, 288, 247.9), '8F': (3802, 1279, .5559, 283, 458),
+             '9F': (3838, 1289, .5597, 278, 458), '10F': (3844, 1291, .5597, 278, 458)}
+
+
+def door_lines(im, pg):
+    if pg not in DOOR_DRAW:
+        return
+    x0, y0, s, south, yd = DOOR_DRAW[pg]
+    Y = lambda v: round(y0 + (623 - v) * s)
+    xw, xe, xs, o = x0 + 4, round(x0 + 240 * s) - 4, round(x0 + south * s), 4
+    dr = ImageDraw.Draw(im)
+    for seg in ([(xe, Y(165)), (xe, Y(yd) + o), (xw, Y(yd) + o), (xw, Y(-85) - o), (xs, Y(-85) - o)],):
+        dr.line(seg, fill=PURPLE, width=9, joint='curve')
+
+
+def page(pf):
+    """出一頁的牆面圖、柱位圖；回傳 (牆面檔, 柱位檔或 None, 紀錄)"""
+    pg, fl = pf
+    fc = None
+    src = Image.open(os.path.join(SRC, f'{pg}_實際數量.png')).convert('RGB')
+    door_lines(src, pg)
+    door_cut.redraw(src, pg, BASE)  # 門扇凹口改直線（2026-12-30）
+    frame = frame_of(np.asarray(src))
+    inner = (frame[0] + 4, frame[1] + 4, frame[2] - 3, frame[3] - 3)
+    d = os.path.join(BASE, DIRS.get(pg, pg))
+    # 牆面
+    a = np.array(src)
+    nOr = recolor(a, inner, [ORANGE], 60) if has_col(pg) else 0
+    im = Image.fromarray(a)
+    nCard = 0
+    for rid, box in CARDS[pg].items():
+        dd = RM[pg][rid]
+        if any(nz(dd[k]) for k in ('W5+W6合併-牆(m²)', 'W5+W6合併-柱(m²)', 'W11-牆(m²)', 'W11-柱(m²)', 'B2砂漿-柱(m)', 'B2批土-牆(m)', 'B2批土-柱(m)')) or (pg, rid) in door_cut.CUT:
+            draw_card(im, box, rid, card_lines(dd, 'wall'))
+            nCard += 1
+    legend(im, a, fl, 'wall', items_for(fl, 'wall'))
+    fw = os.path.join(d, f'{pg}_實際數量_牆面.png')
+    im.save(fw)
+    rep = [pg, '橘線改灰 px', nOr, '牆面卡', nCard]
+    # 柱位
+    if has_col(pg):
         a = np.array(src)
-        nOr = recolor(a, inner, [ORANGE], 60) if has_col(pg) else 0
+        nP = recolor(a, inner, [PURPLE, BROWN, RED], 150)
+        nF = unfill_c5(a, inner)
         im = Image.fromarray(a)
-        nCard = 0
         for rid, box in CARDS[pg].items():
-            dd = RM[pg][rid]
-            if any(nz(dd[k]) for k in ('W5+W6合併-牆(m²)', 'W5+W6合併-柱(m²)', 'W11-牆(m²)', 'W11-柱(m²)', 'B2砂漿-柱(m)', 'B2批土-牆(m)', 'B2批土-柱(m)')):
-                draw_card(im, box, rid, card_lines(dd, 'wall'))
-                nCard += 1
-        legend(im, a, fl, 'wall', items_for(fl, 'wall'))
-        fw = os.path.join(d, f'{pg}_實際數量_牆面.png')
-        im.save(fw)
-        out_w.append(fw)
-        rep = [pg, '橘線改灰 px', nOr, '牆面卡', nCard]
-        # 柱位
-        if has_col(pg):
-            a = np.array(src)
-            nP = recolor(a, inner, [PURPLE, BROWN, RED], 150)
-            nF = unfill_c5(a, inner)
-            im = Image.fromarray(a)
-            for rid, box in CARDS[pg].items():
-                L = card_lines(RM[pg][rid], 'col')
-                draw_card(im, box, rid, L if L else [('無柱位包覆', (130, 130, 130))])
-            legend(im, a, fl, 'col', items_for(fl, 'col'))
-            fc = os.path.join(d, f'{pg}_實際數量_柱位.png')
-            im.save(fc)
-            out_c.append(fc)
-            rep += ['牆線改灰 px', nP, 'C5 去色 px', nF]
-        report.append(rep)
-        print(*rep, flush=True)
+            L = card_lines(RM[pg][rid], 'col')
+            draw_card(im, box, rid, L if L else [('無柱位包覆', (130, 130, 130))])
+        legend(im, a, fl, 'col', items_for(fl, 'col'))
+        fc = os.path.join(d, f'{pg}_實際數量_柱位.png')
+        im.save(fc)
+        rep += ['牆線改灰 px', nP, 'C5 去色 px', nF]
+    return fw, fc, rep
+
+
+def main():
+    with Pool(4) as pool:
+        res = pool.map(page, PAGES, chunksize=1)
+    for r in res:
+        print(*r[2])
+    out_w, out_c = [r[0] for r in res], [r[1] for r in res if r[1]]
     import fitz
     for files, name in ((out_w, '油漆_各樓層A3_天花牆面.pdf'), (out_c, '油漆_各樓層A3_柱位包覆.pdf')):
         doc = fitz.open()
@@ -300,7 +327,12 @@ def main():
             im.save(buf, 'JPEG', quality=75)
             pg = doc.new_page(width=1190.55, height=841.89)
             pg.insert_image(pg.rect, stream=buf.getvalue())
-        doc.save(os.path.join(BASE, name), deflate=True)
+        tmp = os.path.join(BASE, name[:-4] + '_新.pdf')
+        doc.save(tmp, deflate=True)
+        try:
+            os.replace(tmp, os.path.join(BASE, name))
+        except PermissionError:
+            print('檔案開啟中，先另存為', os.path.basename(tmp))
         print(name, len(files))
 
 
