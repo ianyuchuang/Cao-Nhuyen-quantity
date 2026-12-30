@@ -11,6 +11,8 @@
  *     → 正式版沒人填時，每天補的就是網站當天的量；同事已填（同一天、早幾天或晚幾天）的量會先扣掉。
  *   上線日之前就有的差額沒有對應的施工日期 → 補到昨天。只寫上線日～昨天的格子。
  *   總差額 < 0（正式版較多）→ 不寫，列出來由內業處理；< 0.01 視為一致；當日補量 < 0.01 併到下一個有補量的日期
+ *   單位是樘、扇、株等論件計的（WB.INT_UNITS）：網站累計只取整數（未滿 1 的部分不補），滿整數才回填，回填後正式版累計是整數；
+ *     正式版原本就有小數時（例如 4.24），會補到整數（0.76 → 5）
  *   「設定」表「回填排除層級」列的層級、層級在正式版找不到或重複 → 不寫，列出來
  *   某一天那格是公式或文字 → 只略過那一天，列出來
  *
@@ -30,6 +32,9 @@ var WB = {
   MIN_DIFF: 0.01,   // |差額| 小於這個值視為一致
   EPS: 0.0005,      // 寫入前比對預覽用
   MAX_LINES: 40,    // 對話框最多列幾格（其餘看預覽分頁）
+  // 論件計的單位：累計滿整數才回填（「式」常以比例計，不列入）
+  INT_UNITS: ['樘', '扇', '株', '座', '組', '支', '只', '台', '部', '柱', '次', '個', '片', '塊', '套', '盞', '具'],
+  INT_TOL: 0.005,    // 1.999 這類捨入誤差視為滿整數
   EXCLUDE_KEY: '回填排除層級'
 };
 
@@ -80,22 +85,29 @@ function computeWriteback_(offValues, offFormulas, web, levels, goLive, target, 
     var row = offValues[r];
     var cell = function (j) { return typeof row[j] === 'number' ? row[j] : 0; };
     base.name = trim_(row[1]) || base.name;
+    var unit = trim_(row[2]), isInt = WB.INT_UNITS.indexOf(unit) >= 0;
+    var whole = function (v) { return isInt ? Math.floor(v + WB.INT_TOL) : v; };   // 論件計：網站累計只取整數
 
     // 每一天的累計差額 gap(D)；gap0＝上線日前一天
     var wc = num_(w.J), oc = 0, p = 0;
     before.forEach(function (j) { oc += cell(j); });
     while (p < webDates.length && webDates[p].d < goLive) wc += num_(w.d[webDates[p++].k]);
-    var gap0 = wc - oc;
+    var gap0 = whole(wc) - oc;
     var gaps = days.map(function (x) {
       while (p < webDates.length && webDates[p].d <= x.d) wc += num_(w.d[webDates[p++].k]);
       oc += cell(x.j);
-      return wc - oc;
+      return whole(wc) - oc;
     });
     var offCum = round_(oc, 3), total = round_(webCum - offCum, 3);
     Object.assign(base, { row: r + 1, off: offCum });
     if (Math.abs(total) < WB.MIN_DIFF) return;
     if (exclude[lv]) return skipped.push(Object.assign(base, { add: total, why: '設定排除（' + WB.EXCLUDE_KEY + '）' }));
     if (total < 0) return skipped.push(Object.assign(base, { add: total, why: '差額為負（正式版較多）' }));
+    if (isInt) {
+      var part = total;
+      total = round_(whole(webCum) - offCum, 3);
+      if (total < WB.MIN_DIFF) return skipped.push(Object.assign(base, { add: part, why: '未滿整數（單位：' + unit + '）' }));
+    }
 
     // 累計補量 A(D)＝D 之後（含）gap 的最小值：不遞減，任何一天補完都不會讓之後的正式版累計超過網站
     var A = new Array(days.length), m = Infinity;

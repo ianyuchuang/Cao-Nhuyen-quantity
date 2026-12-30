@@ -670,8 +670,8 @@ set.d[glRow2][1] = glSave2; cache.clear();
   // 逐日分配：上線日 11/19，算到 11/23
   {
     const D = ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23'];
-    const run = (J, w, o, f) => {
-      const ov = [[], [], H.slice(0, 10).concat(D), ['X', '甲', 'M2', 1, 1, 1, '', '', '', ''].concat(o)];
+    const run = (J, w, o, f, unit) => {
+      const ov = [[], [], H.slice(0, 10).concat(D), ['X', '甲', unit || 'M2', 1, 1, 1, '', '', '', ''].concat(o)];
       const p = ctx.computeWriteback_(ov, { c0: 11, rows: [[], [], [], f || []] }, { dates: D, rows: { X: { J, d: w } } }, ['X'], '2026-11-19', '2026-11-23');
       return { p, s: p.items.map(x => x.date.slice(8) + ':' + x.add).join(' ') };
     };
@@ -685,6 +685,13 @@ set.d[glRow2][1] = glSave2; cache.clear();
     ok(run(10, ['', 0.004, 0.004, 0.004, '', 5], [10, '', '', '', '', '']).s === '21:0.012 23:5', '小於 0.01 的補量累積到夠大才寫');
     const bl = run(10, ['', '', 30, '', 20, ''], [10, '', 0, '', '', ''], ['', '=A1']);
     ok(bl.s === '22:20' && bl.p.skipped.length === 1 && bl.p.skipped[0].date === '2026-11-20', '某一天是公式 → 只略過那一天並列出');
+    const door = (J, w, o, u) => run(J, w, o, null, u || '樘');
+    const d1 = door(46, ['', '', 0.188, '', '', ''], [46, '', '', '', '', '']);
+    ok(d1.s === '' && /未滿整數（單位：樘）/.test(d1.p.skipped[0].why) && d1.p.skipped[0].add === 0.188, '單位樘：差 0.188 → 不回填，列為未滿整數');
+    ok(door(46, ['', '', 0.6, '', 0.6, 1], [46, '', '', '', '', '']).s === '22:1 23:1', '單位樘：累計滿整數那天才補 1，剩下的 0.2 不補');
+    ok(door(46, ['', '', 0.6, '', 0.399, ''], [46, '', '', '', '', '']).s === '22:1', '單位樘：46.999（捨入誤差）視為滿 47');
+    ok(door(4.24, ['', '', '', 0.76, 1, ''], [4.24, '', '', '', '', '']).s === '21:0.76 22:1', '單位樘：正式版原有小數 → 滿整數時補到整數');
+    ok(['扇', ' 株 '].every(u => door(0, ['', 1.5, '', '', '', ''], ['', '', '', '', '', ''], u).s === '19:1') && ['M2', 'M', '式'].every(u => door(0, ['', 1.5, '', '', '', ''], ['', '', '', '', '', ''], u).s === '19:1.5'), '扇、株要整數；M2、M、式不限');
     let bad = 0, seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     for (let t = 0; t < 2000; t++) {
       const rv = () => rnd() < 0.5 ? '' : Math.round(rnd() * 20000) / 1000;
@@ -743,7 +750,7 @@ set.d[glRow2][1] = glSave2; cache.clear();
   const res = ctx.applyWriteback_(JSON.parse(ucache.get('wb_plan')));
   ok(res.changed.some(x => x.startsWith('A.1 ')) && !res.written.some(x => x.lv === 'A.1' && x.col === a1.col) && offI[offRow('A.1')][a1.col - 1] === 0.005, '預覽後被改過的格子不寫入並列出');
   ok(res.written.length + res.changed.length === plan.items.length && wbCalls.filter(x => typeof x === 'object').length === 1 && wbCalls[wbCalls.length - 1].valueInputOption === 'RAW', '其他格子一次 batchUpdate（RAW）寫入');
-  ok(Math.abs(offCum('A.2') - webCum('A.2')) < 0.001 && offI.length === main.d.length, '寫入後正式版 A.2 累計＝網站累計，正式版列數不變');
+  ok(Math.abs(offCum('A.2') - Math.floor(webCum('A.2') + 0.005)) < 0.001 && offCum('A.2') >= 1 && offI.length === main.d.length, '寫入後正式版 A.2（樘）累計＝網站累計的整數，正式版列數不變');
   const lg = SS.getSheetByName('回填紀錄');
   ok(lg && lg.getLastRow() === 1 + res.written.length && lg.get(2, 2) === 'boss@x.com' && ctx.dateStr_(lg.get(2, 3)) === res.written[0].date, '寫入記到「回填紀錄」（含執行者、施工日期）');
   ok(!ucache.has('wb_plan'), '寫入後預覽失效，不能重複寫');
